@@ -21,3 +21,6 @@ __pycache__/
 # Regenerable build products and personal export reports.
 /.build/
 /output/
+
+# Generated local release manifest.
+/RELEASE.json
