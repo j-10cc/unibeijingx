@@ -43,7 +43,6 @@ Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，�
 | [source/test](source/test/README.md) | 合成输入回归与测试夹具 |
 | [source/prototype/handwriting](source/prototype/handwriting/README.md) | 手写原型、对照实验与回放工具 |
 | [external](external/README.md) | 依赖组织、固定来源、获取及配置方法 |
-| docs | 两份使用手册与 `image/` 截图进入 Git；`local/` 的个人导出和验证记录忽略 |
 
 `master` 是正式主线；5.3 界面汉化保留于独立 `feature/dev5.3` 分支，不属于这两份发布介质。外部依赖实体、构建缓存、个人导出和测试状态不进入提交；`external` 仅提交 README。
 
