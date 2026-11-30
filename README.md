@@ -1,4 +1,4 @@
-# UniBeijingX 与 GB2312 Encoding
+# UniBeijingX
 
 为 Apple MessagePad 2000／2100、Newton OS 2.1 提供简体中文显示、输入、区域支持和文件交换工具。项目保留原生应用的英文界面与操作方式，让中文资料能够在 Newton 与 Mac 之间使用。作者：j10cc。
 
@@ -17,9 +17,9 @@
 
 ## 下载与使用
 
-正式下载：[1.1 发布页](https://github.com/j-10cc/unibeijingx/releases/tag/1.1)；全部版本见 [GitHub Releases](https://github.com/j-10cc/unibeijingx/releases)，首次发布见 [v1.0.0](https://github.com/j-10cc/unibeijingx/releases/tag/v1.0.0)。下表列出 1.1 发布介质。`release/` 是被 Git 忽略的本地介质目录，不通过源码提交分发二进制。
+正式下载：[v1.1.0 发布页](https://github.com/j-10cc/unibeijingx/releases/tag/v1.1.0)；全部版本见 [GitHub Releases](https://github.com/j-10cc/unibeijingx/releases)，首次发布见 [v1.0.0](https://github.com/j-10cc/unibeijingx/releases/tag/v1.0.0)。下表列出 v1.1.0 发布介质。
 
-| 本地介质 | 内容与使用手册 |
+| 发布介质 | 内容与使用手册 |
 | --- | --- |
 | UniBeijingX-1.1.0.zip | 四个基础 PKG、PDF 使用手册及许可；[字体、输入法与区域手册](docs/USER_GUIDE_zh-CN.md) |
 | GB2312-Encoding-0.4.16-Local.dmg | 图形安装器、独立 Newton 编码包、Markdown 手册及许可；[Encoding、文件交换与在线导出手册](docs/USER_GUIDE_GB2312_zh-CN.md) |
@@ -44,7 +44,7 @@ Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，�
 | [source/prototype/handwriting](source/prototype/handwriting/README.md) | 手写原型、对照实验与回放工具 |
 | [external](external/README.md) | 依赖组织、固定来源、获取及配置方法 |
 | docs | 两份使用手册与 `image/` 截图进入 Git；`local/` 的个人导出和验证记录忽略 |
-| release | 当前交付的基础 ZIP 与 Encoding DMG，全部忽略 |
+| release | 当前交付的基础 ZIP 与 Encoding DMG |
 | RELEASE.json | 维护中的源码及最终介质 SHA-256，与已记录的验证信息 |
 
 `master` 是正式主线；5.3 界面汉化保留于独立 `feature/dev5.3` 分支，不属于这两份发布介质。外部依赖实体、构建缓存、个人导出和测试状态不进入提交；`external` 仅提交 README。
