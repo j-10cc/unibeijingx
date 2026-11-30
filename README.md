@@ -39,7 +39,7 @@ Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，�
 | [source/main/ChineseRegion](source/main/ChineseRegion/README.md) | Locale、日期解析与地址辅助 |
 | [source/main/Encoding](source/main/Encoding/README.md) | Newton 编码与文件交换组件 |
 | [source/main/Encoding/ncx](source/main/Encoding/ncx/README.md) | Mac 原生插件、后端及安装器 |
-| [source/main/tools](source/main/tools/README.md) | 统一入口、版本校验、介质布局及清单 |
+| [source/main/tools](source/main/tools/README.md) | 统一编译入口、版本校验与资源维护依赖 |
 | [source/test](source/test/README.md) | 合成输入回归与测试夹具 |
 | [source/test/handwriting](source/test/handwriting/README.md) | 正式手写识别基准与模拟器回放 |
 | [external](external/README.md) | 依赖组织、固定来源、获取及配置方法 |
@@ -48,19 +48,19 @@ Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，�
 
 ## 构建与检查
 
-先按 [external README](external/README.md) 准备编译器、固定 NCX 输入和开发侧 PDF 依赖，再从**项目根目录**执行：
+先按 [external README](external/README.md) 准备编译器和固定 NCX 输入，再从**项目根目录**执行：
 
 ```sh
 python3 source/main/tools/build_release.py
 ```
 
-完整入口构建基础包、Newton 编码包、Mac 后端、插件和安装器，生成两份介质及 `RELEASE.json`。它会重建 `.build/current/` 并替换同名本地介质。需要同时执行合成回归时：
+完整入口构建基础包、Newton 编码包、Mac 后端、插件和安装器，输出到重新创建的 `.build/current/`。需要同时执行合成回归时：
 
 ```sh
 python3 source/main/tools/build_release.py --checks
 ```
 
-回归不连接真实 Newton 或在线账户；串口桥测试需要本机环回端口。只构建基础四包可用 `python3 source/main/tools/build.py`。`build.py --check` 会各构建两次并核对配置哈希及本地基础 ZIP，需先取得对应介质或完成完整构建。
+回归不连接真实 Newton 或在线账户；串口桥测试需要本机环回端口。只构建基础四包可用 `python3 source/main/tools/build.py`。`build.py --check` 会各构建两次并核对配置哈希及本地基础 ZIP，需先准备对应版本的本地基础 ZIP。
 
 ## 许可、来源与署名
 

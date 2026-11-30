@@ -28,7 +28,7 @@ python3 source/main/tools/build.py
 python3 source/main/tools/build.py --check
 ```
 
-脚本编译全部四个基础包，输入法输出为 `.build/current/base-packages/Pinyin.pkg`。常规编译采用已保存词典，不需要 jieba／pypinyin。`--check` 需要本地基础 ZIP 或同名展开目录，并各编译两次核对当前配置。完整介质使用 `python3 source/main/tools/build_release.py`。
+脚本编译全部四个基础包，输入法输出为 `.build/current/base-packages/Pinyin.pkg`。常规编译采用已保存词典，不需要 jieba／pypinyin。`--check` 需要本地基础 ZIP 或同名展开目录，并各编译两次核对当前配置。全部组件与安装器的编译使用 `python3 source/main/tools/build_release.py`。
 
 ## 词典维护
 

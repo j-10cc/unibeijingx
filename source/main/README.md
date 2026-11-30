@@ -10,7 +10,7 @@
 | [source/main/PinyinIME](PinyinIME/README.md) | Pinyin.nprj、Main.newt | Pinyin.pkg；原生键盘、拼音候选栏及双框手写输入 |
 | [source/main/ChineseRegion](ChineseRegion/README.md) | Region.nprj、Region.newt | ChineseRegion.pkg；Locale、日期解析和地区／邮编辅助 |
 | [source/main/Encoding](Encoding/README.md) | Encoding.nprj、Main.newt、source/main/Encoding/ncx/ | Newton 编码包及 Mac 文件交换、在线导出和安装器 |
-| [source/main/tools](tools/README.md) | build_release.py | 统一编译、PDF 渲染、介质打包与清单 |
+| [source/main/tools](tools/README.md) | build_release.py | 统一编译、版本配置与校验 |
 
 ## 主要架构
 
@@ -27,6 +27,6 @@ python3 source/main/tools/build.py
 python3 source/main/tools/build_release.py
 ```
 
-第一条只构建四个基础包，第二条构建全部组件与两份用户介质。临时产物在 `.build/current/`，最终 ZIP／DMG 在 `release/`；校验和与源码快照记录于根目录 `RELEASE.json`。
+第一条构建四个基础包，第二条构建全部组件及图形安装器。输出位于 `.build/current/`；各组件路径和校验方法见 [source/main/tools](tools/README.md)。
 
 合成回归位于 [source/test](../test/README.md)。项目及第三方许可见 [LICENSE](../../LICENSE) 和 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。

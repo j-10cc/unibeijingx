@@ -25,7 +25,7 @@
 
 ## 编译方法
 
-下列命令从项目根目录执行。完整交付使用统一入口：
+下列命令从项目根目录执行。全部组件的编译使用统一入口：
 
 ```sh
 python3 source/main/tools/build_release.py
@@ -38,9 +38,9 @@ python3 source/main/Encoding/ncx/build.py --output .build/current/plugin --app /
 python3 source/main/Encoding/ncx/build_delivery.py --output .build/current/installer --backend-bundle .build/current/plugin/UniBeijingXGB2312.bundle --app /Applications/NCX.app
 ```
 
-`build.py` 构建 Newton 编码包、双架构后端及插件，输出 `.build/current/plugin/UniBeijingXGB2312.bundle`。`build_native.py` 可单独构建后端，默认输出 `.build/current/UBXBackend`。`build_delivery.py` 使用插件 payload，生成 `.build/current/installer/NCX GB2312 安装器.app` 与用于完整性检查的 SourceManifest.mm。
+`build.py` 每次重新创建目标插件目录，构建 Newton 编码包、双架构后端及插件，输出 `.build/current/plugin/UniBeijingXGB2312.bundle`。`build_native.py` 可单独构建后端，默认输出 `.build/current/UBXBackend`。`build_delivery.py` 使用插件 payload，生成 `.build/current/installer/NCX GB2312 安装器.app` 与用于完整性检查的 SourceManifest.mm。
 
-安装器的构建输入是完整插件 payload。完整介质布局和版本检查见 [source/main/tools](../../tools/README.md)。
+安装器的构建输入是完整插件 payload。构建产物与版本检查见 [source/main/tools](../../tools/README.md)。
 
 ## 测试与使用
 

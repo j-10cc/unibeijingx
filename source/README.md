@@ -7,9 +7,9 @@ source/main/UniBeijingX/   Lite／Full 字体、显示适配、About 与最终 S
 source/main/PinyinIME/     拼音、手写候选、词典及生成工具
 source/main/ChineseRegion/ 中文区域、日期解析、地址数据及生成工具
 source/main/Encoding/      Newton 编码组件及 Mac 原生插件／后端／安装器
-source/main/tools/         统一构建、PDF 渲染、打包与版本配置
+source/main/tools/         统一编译、版本配置与校验
 source/test/               当前源码的回归入口与检查工具
-source/test/fixtures/      合成 VCF、ICS、JSON 输入
+source/test/fixtures/      合成 VCF、ICS 输入
 source/test/handwriting/   正式手写识别基准与 Einstein 回放
 ```
 
@@ -21,7 +21,7 @@ Newton 侧使用 NewtonScript：字体负责显示，输入法负责向原生字
 
 ## 构建顺序
 
-1. 准备固定 tntk／NEWT/0、Newton 2.1 平台定义、NCX 头文件与原版应用，以及 PDF 生成环境。
+1. 准备固定 tntk／NEWT/0、Newton 2.1 平台定义、NCX 头文件与原版应用。
 2. 如需生成本机 tntk，执行 `sh source/main/tools/build_toolchain.sh`。
 3. 执行完整构建；基础包采用已保存的 SFNT、词典和地区数据，无需重新获取原始资源。
 
@@ -29,7 +29,7 @@ Newton 侧使用 NewtonScript：字体负责显示，输入法负责向原生字
 python3 source/main/tools/build_release.py
 ```
 
-此命令重建 `.build/current/`，编译全部组件，创建本体 ZIP 与 Encoding DMG，并刷新根目录 `RELEASE.json`。`--app '/其他位置/NCX.app'` 可指定构建输入，但必须匹配固定 NCX 3.0.2（67）；完整测试当前仍读取 `/Applications/NCX.app`。
+此命令重建 `.build/current/`，编译基础四包、Newton 编码包、Mac 插件与后端，以及图形安装器。`--app '/其他位置/NCX.app'` 可指定构建输入，但必须匹配固定 NCX 3.0.2（67）；完整测试当前仍读取 `/Applications/NCX.app`。
 
 ## 常用检查
 
@@ -48,8 +48,8 @@ python3 source/main/tools/build_release.py --checks
 
 ## 产物与目录约定
 
-- [source/main/tools](main/tools/README.md) 规定版本来源、构建步骤及 ZIP／DMG 的精确布局。
+- [source/main/tools](main/tools/README.md) 说明版本来源、构建步骤与输出位置。
 - 构建产物放在 `.build/`，测试输出按需放在 `output/`；`external/` 的依赖说明见其 README。
-- 修改生成资源或产品版本后，重新编译、检查并更新配置／清单；重新打包后记录介质的新哈希。
+- 修改生成资源或产品版本后，重新编译、检查并更新版本配置。
 
 项目许可见 [LICENSE](../LICENSE)，第三方材料见[根目录来源与许可](../README.md#许可来源与署名)及[完整声明](../THIRD_PARTY_NOTICES.md)。

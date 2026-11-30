@@ -74,6 +74,7 @@ static NSData *existing(NSNumber *identity) {
     @[@"Topics", A(@[F(@[@[@"unique", I(iv(identity))], @[@"text", T(@"本地待办")]])])]]));
 }
 int main(int argc, char **argv) { @autoreleasepool {
+  if (argc != 2) { fprintf(stderr, "Usage: TodoIdentityTests output-directory\n"); return 2; }
   NSString *root = @(argv[1]);
   for (NSNumber *identity in @[@(-57954528), @(-1), @(-536870912), @0, @536870911]) {
     TaskTransport *t = [TaskTransport new]; t.identity = identity;

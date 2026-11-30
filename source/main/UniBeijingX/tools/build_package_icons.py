@@ -34,10 +34,10 @@ def icon_source(image: Image.Image, description: str, symbol: str) -> str:
 
 
 def main() -> None:
-    output = ROOT / "source" / "main" / "UniBeijingX" / "icons"
+    output = ROOT / ".build" / "icons"
     output.mkdir(parents=True, exist_ok=True)
 
-    source = output / "unibeijingx-26.png"
+    source = ROOT / "source/main/UniBeijingX/icons/unibeijingx-26.png"
     if source.exists():
         font_icon = Image.open(source).convert("1")
         if font_icon.size != SIZE:

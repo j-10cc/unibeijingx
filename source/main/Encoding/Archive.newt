@@ -362,7 +362,7 @@ DefGlobalVar('ubxArchiveProto,{
   foreach k in '[left,top,right,bottom] do if not IsInteger(r.(k)) or r.(k)<-32768 or r.(k)>32767 then self:error(path&"."&k&": invalid coordinate");
   if r.right<r.left or r.bottom<r.top then self:error(path&": inverted rectangle");
  end,
- // Same expanded typed tree as desktop archive.py: frame keys and array /
+ // Same expanded typed tree as native/Archive.mm: frame keys and array /
  // binary classes count too. Never rely on NSOF precedent compression to fit.
  xlong:func(n) if n<255 then 1 else 5,
  sameBytes:func(a,b) begin

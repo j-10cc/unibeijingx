@@ -32,7 +32,10 @@ def main():
   name='InstallerTests';work=out/'installation'
   if work.exists():shutil.rmtree(work)
   home=work/'home';home.mkdir(parents=True,exist_ok=True);env=dict(os.environ,CFFIXED_USER_HOME=str(home));generated=a.installer.resolve().parent/'SourceManifest.mm';binary=compile(name,['delivery/InstallerCore.mm'],[generated]);execute(name,[binary,'/Applications/NCX.app',a.installer.resolve()/'Contents/Resources/Payload',work],env)
- if a.sdk:
-  framework=Path('/Applications/NCX.app/Contents/Frameworks');name='TodoIdentityTests';binary=compile(name,['StandardImportRun.mm','StandardImportDock.mm','native/Support.mm','native/Archive.mm'],[framework/'Newton.framework/Newton'],'x86_64');execute(name,[binary],dict(os.environ,DYLD_FRAMEWORK_PATH=str(framework)))
+ if a.sdk and (not a.only or 'TodoIdentityTests' in a.only):
+  work=out/'todo-identity'
+  if work.exists():shutil.rmtree(work)
+  work.mkdir(parents=True)
+  framework=Path('/Applications/NCX.app/Contents/Frameworks');name='TodoIdentityTests';binary=compile(name,['StandardImportRun.mm','StandardImportDock.mm','StandardImportFile.mm','DockExecutor.mm','native/Support.mm','native/Archive.mm'],[framework/'Newton.framework/Newton'],'x86_64');execute(name,[binary,work],dict(os.environ,DYLD_FRAMEWORK_PATH=str(framework)))
  (out/('results-'+('-'.join(a.only) if a.only else 'all')+'.json')).write_text(json.dumps(results,indent=2)+'\n')
 if __name__=='__main__':main()

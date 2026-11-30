@@ -2,7 +2,7 @@
 
 本目录仅本 README 进入 Git，其余文件全部忽略。依赖的版本、用途和上游许可见下文。
 
-所有命令从**项目根目录**执行。常规编译使用 source/main 中已保存的 SFNT、词典和地区资源；维护原始资源与构建最终用户介质需要不同依赖。
+所有命令从**项目根目录**执行。常规编译使用 source/main 中已保存的 SFNT、词典和地区资源；词库、图标和地区资源维护按需安装下述模块。
 
 ## 目录组织
 
@@ -16,7 +16,7 @@ external/
   ncx/
     newton-connection-a3e5c7d6bb66afd0617d9f8bf87bff5d6dddd69e/
   python/
-    venv/                 可选开发环境，供 PDF 渲染使用
+    venv/                 可选资源维护环境
     downloads/            Python 资源维护模块下载包
     site-packages/        本地资源维护模块
   fonts/                  Noto 原始字体、许可
@@ -29,10 +29,10 @@ external/
 
 ## 1. 宿主工具
 
-- **macOS 11 或更新版本**；当前构建脚本使用 macOS SDK、Cocoa／Security 等框架、codesign 和 hdiutil。
+- **macOS 11 或更新版本**；当前构建脚本使用 macOS SDK、Cocoa／Security 等框架和 codesign。
 - **Apple Command Line Tools**：提供 Git、Clang、Make、patch 和 xcrun；可用 `xcode-select --install` 安装。
 - **CMake 3.31 或更新版本**：[官方下载](https://cmake.org/download/)，用于固定 tntk 源码构建。
-- **Python 3.9 或更新版本**：基础包、编码表、构建编排和回归使用标准库；PDF 另需 ReportLab。Python 可从 [python.org](https://www.python.org/downloads/macos/) 获取。
+- **Python 3.9 或更新版本**：基础包、编码表、构建编排和回归使用标准库。Python 可从 [python.org](https://www.python.org/downloads/macos/) 获取。
 - **Rosetta（Apple Silicon）**：运行 Intel NCX／安装器和 Intel SDK 检查时需要，按 macOS 的 Rosetta 安装提示准备。
 
 ## 2. 必需的 NewtonScript 工具链
@@ -77,23 +77,9 @@ git -C external/ncx/newton-connection-a3e5c7d6bb66afd0617d9f8bf87bff5d6dddd69e c
 
 本项目以原版 NCX 和固定头文件为输入，构建插件及安装器。
 
-## 4. 完整介质构建所需 PDF 环境
+## 4. 可选：维护词库、图标和地区数据
 
-ReportLab 仅用于开发侧将统一使用手册和截图生成 PDF，可在被忽略的 external/python/venv 中安装：
-
-```sh
-python3 -m venv external/python/venv
-external/python/venv/bin/python -m pip install reportlab
-external/python/venv/bin/python source/main/tools/build_release.py
-```
-
-PDF 渲染使用上述环境安装的 ReportLab；`source/main/tools/requirements-resources.txt` 用于安装词库、图标等资源维护模块。更换 PDF 环境后核对生成结果并更新介质哈希。
-
-PDF 还需要可嵌入的中文 TrueType 字体，完整入口当前读取 `/Library/Fonts/Arial Unicode.ttf`。构建前准备好该字体，并遵循其嵌入许可。`manual_pdf.py --font <路径>` 支持手动选择其他字体；完整打包会重新渲染 PDF，换字体时同步调整默认输入。
-
-## 5. 可选：维护词库、图标和地区数据
-
-资源维护模块固定在 [requirements-resources.txt](../source/main/tools/requirements-resources.txt)：fonttools 4.60.2、Pillow 13.0.0、pypinyin 0.55.0、jieba 0.42.1。使用 Python 3.14 环境时可下载并本地安装：
+资源维护模块固定在 [requirements-resources.txt](../source/main/tools/requirements-resources.txt)：Pillow 13.0.0、pypinyin 0.55.0、jieba 0.42.1。使用 Python 3.14 环境时可下载并本地安装：
 
 ```sh
 python3.14 -m pip download --dest external/python/downloads -r source/main/tools/requirements-resources.txt
@@ -110,7 +96,7 @@ python3.14 -m pip install --no-index --find-links external/python/downloads --ta
 
 字体继续采用 OFL，词库保留 MIT；HTML 数据的独立声明和其他资料许可入口集中在[根 README](../README.md#许可来源与署名)。
 
-## 6. 可选参考与本地记录
+## 5. 可选参考与本地记录
 
 [Einstein](https://github.com/pguyot/Einstein) 源码／运行介质、ROM 和干净闪存可放在 emulator/；[Newt’s Cape／UNNA 相关资料](https://www.unna.org/)可按需保留在 reference/。这些材料用于模拟器验证和浏览器适配参考。
 

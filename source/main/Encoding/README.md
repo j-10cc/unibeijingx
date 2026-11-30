@@ -35,17 +35,17 @@ Graph／EWS 只读导出到 Mac 上的 UTF-8 VCF／ICS 文件，再由用户从 
 从项目根目录按[依赖说明](../../../external/README.md)准备环境。
 
 ```sh
-# 全部产品、安装器及两份介质
+# 全部产品及安装器
 python3 source/main/tools/build_release.py
 
 # 只构建 Newton 编码组件
 python3 source/main/Encoding/tools/build.py --output .build/current/device
 ```
 
-单独编码产物是 `.build/current/device/Encoding.pkg`，完整构建中则先生成于插件的 `device/` 构建目录，随后嵌入 UniBeijingXGB2312.bundle。DMG 将同一包另存为 `GB2312 Encoding.pkg`。完整版本和介质布局见 [source/main/tools](../tools/README.md)，Mac 分阶段编译见 [source/main/Encoding/ncx](ncx/README.md)。
+单独编码产物是 `.build/current/device/Encoding.pkg`，完整构建中则先生成于插件的 `device/` 构建目录，随后嵌入 UniBeijingXGB2312.bundle。DMG 将同一包另存为 `GB2312 Encoding.pkg`。版本配置和构建产物见 [source/main/tools](../tools/README.md)，Mac 分阶段编译见 [source/main/Encoding/ncx](ncx/README.md)。
 
 ## 验证与维护
 
 合成回归位于 [source/test](../../test/README.md)，覆盖 Import 按条目新增、原生方法、Notes 范围、VCF／ICS 往返、记录日志及安装器。单条记录和依赖组有内存／大小预算；通信回复丢失时报告未知结果并停止，不自动重放。测试不连接真实设备或在线账户。
 
-更新版本必须同步配置、Main.newt 的显示版本及 buildRevision。完整构建会检查版本与映射表，后续刷新 RELEASE.json。项目代码许可为 [Apache-2.0](../../../LICENSE)，字体、数据和引用材料见[根 README](../../../README.md#许可来源与署名)及[第三方声明](../../../THIRD_PARTY_NOTICES.md)。
+更新版本必须同步配置、Main.newt 的显示版本及 buildRevision。完整构建会检查版本与映射表。项目代码许可为 [Apache-2.0](../../../LICENSE)，字体、数据和引用材料见[根 README](../../../README.md#许可来源与署名)及[第三方声明](../../../THIRD_PARTY_NOTICES.md)。
