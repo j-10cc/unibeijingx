@@ -6,11 +6,11 @@
 
 | 目录 | 主要入口 | 产物及职责 |
 | --- | --- | --- |
-| [UniBeijingX](UniBeijingX/README.md) | 两版 Font.nprj、shared/ | Font-Lite.pkg／Font-Full.pkg；字库注册、中文内容显示适配、About |
-| [PinyinIME](PinyinIME/README.md) | Pinyin.nprj、Main.newt | Pinyin.pkg；原生键盘、拼音候选栏及双框手写输入 |
-| [ChineseRegion](ChineseRegion/README.md) | Region.nprj、Region.newt | ChineseRegion.pkg；Locale、日期解析和地区／邮编辅助 |
-| [Encoding](Encoding/README.md) | Encoding.nprj、Main.newt、ncx/ | Newton 编码包及 Mac 文件交换、在线导出和安装器 |
-| [tools](tools/README.md) | build_release.py | 统一编译、PDF 渲染、介质打包与清单 |
+| [source/main/UniBeijingX](UniBeijingX/README.md) | 两版 Font.nprj、source/main/UniBeijingX/shared/ | Font-Lite.pkg／Font-Full.pkg；字库注册、中文内容显示适配、About |
+| [source/main/PinyinIME](PinyinIME/README.md) | Pinyin.nprj、Main.newt | Pinyin.pkg；原生键盘、拼音候选栏及双框手写输入 |
+| [source/main/ChineseRegion](ChineseRegion/README.md) | Region.nprj、Region.newt | ChineseRegion.pkg；Locale、日期解析和地区／邮编辅助 |
+| [source/main/Encoding](Encoding/README.md) | Encoding.nprj、Main.newt、source/main/Encoding/ncx/ | Newton 编码包及 Mac 文件交换、在线导出和安装器 |
+| [source/main/tools](tools/README.md) | build_release.py | 统一编译、PDF 渲染、介质打包与清单 |
 
 ## 主要架构
 

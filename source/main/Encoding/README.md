@@ -26,7 +26,7 @@ Graph／EWS 只读导出到 Mac 上的 UTF-8 VCF／ICS 文件，再由用户从 
 | NativeImport.newt、Notifications.newt | 标准 Dock Import 的应用完成、存储检查和通知适配 |
 | NamesLinks.newt、DatesEditor.newt、ToDoEditor.newt、RecurringTodo.newt | 联系人引用、日期编辑及普通／重复待办的应用适配 |
 | tools/build.py | 生成固定 GB2312 映射并编译 Encoding.pkg |
-| [ncx/](ncx/README.md) | Mac 插件、原生后端、图形安装器及连接组件 |
+| [source/main/Encoding/ncx](ncx/README.md) | Mac 插件、原生后端、图形安装器及连接组件 |
 
 编码表使用 Python 标准库严格 `gb2312`，包含 7,445 条双字节映射，ASCII 按单字节处理。构建器核对两张表的固定 SHA-256，并归一包版本／时间。
 
@@ -42,7 +42,7 @@ python3 source/main/tools/build_release.py
 python3 source/main/Encoding/tools/build.py --output .build/current/device
 ```
 
-单独编码产物是 `.build/current/device/Encoding.pkg`，完整构建中则先生成于插件的 `device/` 构建目录，随后嵌入 UniBeijingXGB2312.bundle。DMG 将同一包另存为 `GB2312 Encoding.pkg`。完整版本和介质布局见 [tools README](../tools/README.md)，Mac 分阶段编译见 [ncx README](ncx/README.md)。
+单独编码产物是 `.build/current/device/Encoding.pkg`，完整构建中则先生成于插件的 `device/` 构建目录，随后嵌入 UniBeijingXGB2312.bundle。DMG 将同一包另存为 `GB2312 Encoding.pkg`。完整版本和介质布局见 [source/main/tools](../tools/README.md)，Mac 分阶段编译见 [source/main/Encoding/ncx](ncx/README.md)。
 
 ## 验证与维护
 

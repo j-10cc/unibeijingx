@@ -11,8 +11,8 @@
 | RecordFiles、StandardExport | 所选原生条目的标准导出，完成后才替换目标文件 |
 | StandardImportFile、StandardImportRun、StandardImportDock | 有界逐条解析、准备与原生 Dock 写入、应用完成确认 |
 | NativeImport、RecordCoordinator、OperationLog | 应用适配、交换协调、中断记录及回执 |
-| native/ | 编译型后端：Graph／EWS 只读抓取、标准文件转换、原生投影、身份及照片处理 |
-| delivery/ | 图形安装器、连接设置、原生 TCP／FIFO 串口桥和重启组件 |
+| source/main/Encoding/ncx/native/ | 编译型后端：Graph／EWS 只读抓取、标准文件转换、原生投影、身份及照片处理 |
+| source/main/Encoding/ncx/delivery/ | 图形安装器、连接设置、原生 TCP／FIFO 串口桥和重启组件 |
 | Bootstrap.m | 生成副本的原生启动适配 |
 
 插件和安装器／启动辅助为 Intel x86_64；UBXBackend 同时包含 x86_64、arm64。Apple Silicon 运行 Intel 部分需要 Rosetta。Python 用于开发侧构建编排。
@@ -40,10 +40,10 @@ python3 source/main/Encoding/ncx/build_delivery.py --output .build/current/insta
 
 `build.py` 构建 Newton 编码包、双架构后端及插件，输出 `.build/current/plugin/UniBeijingXGB2312.bundle`。`build_native.py` 可单独构建后端，默认输出 `.build/current/UBXBackend`。`build_delivery.py` 使用插件 payload，生成 `.build/current/installer/NCX GB2312 安装器.app` 与用于完整性检查的 SourceManifest.mm。
 
-安装器的构建输入是完整插件 payload。完整介质布局和版本检查见 [tools README](../../tools/README.md)。
+安装器的构建输入是完整插件 payload。完整介质布局和版本检查见 [source/main/tools](../../tools/README.md)。
 
 ## 测试与使用
 
-回归入口和前置产物见 [test README](../../../test/README.md)。完整安装器测试使用隔离目录和原版 NCX 的只读输入，不改动用户已有副本；串口测试仅用本机环回。源码还保留 Intel Newton.framework 的可选身份编解码检查。
+回归入口和前置产物见 [source/test](../../../test/README.md)。完整安装器测试使用隔离目录和原版 NCX 的只读输入，不改动用户已有副本；串口测试仅用本机环回。源码还保留 Intel Newton.framework 的可选身份编解码检查。
 
 设置、Import 入口、未知结果处理与回执位置见[使用手册](../../../../docs/USER_GUIDE.md)。项目代码采用 [Apache-2.0](../../../../LICENSE)；HTML 字符引用数据声明见 [native/HTML-REFERENCES-NOTICE.txt](native/HTML-REFERENCES-NOTICE.txt)，其他来源见[根 README](../../../../README.md#许可来源与署名)。

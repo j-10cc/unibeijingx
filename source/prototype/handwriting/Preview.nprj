@@ -1,8 +1,0 @@
-{
-    name: "Pinyin IME:UBX",
-    copyright: "Copyright 2026 UniBeijingX contributors; handwriting data under the Arphic Public License",
-    platform: "Newton 2.1",
-    parts: [
-        { main: "Main.newt", files: ["Dictionary.newt", "Icon.newt", "HandwritingMatcher.newt", "Repair.newt", "Handwriting.newt"] }
-    ]
-}

@@ -3,11 +3,10 @@
 
 import argparse
 from pathlib import Path
-import sys
+
+from handwriting_data import features, gb2312, pack, template_strokes
 
 PRODUCT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PRODUCT.parents[1] / "prototype/handwriting"))
-from build import features, gb2312, pack, template_strokes
 
 
 def main():
@@ -23,7 +22,7 @@ def main():
     templates = {char: features(shape) for char, shape in strokes.items()}
     for filename, level in (("Handwriting.bin", first), ("Secondary.bin", chars-first)):
         out = PRODUCT / filename
-        data = pack({char: templates[char] for char in level}, "C")
+        data = pack({char: templates[char] for char in level})
         if args.check:
             if out.read_bytes() != data:
                 raise ValueError(f"{filename} differs from the checked-in asset")

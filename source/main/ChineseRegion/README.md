@@ -15,7 +15,7 @@
 | ChinaProvince31.newt 至 ChinaProvince33.newt | 台湾、香港、澳门补充索引 |
 | ChinaData.newt、ChinaCodes.bin | 数据根与保留前导零的六位邮编压缩数据 |
 | LocalizationUI.sfnt、Icon.newt | 区域字体及图标资源 |
-| geodata/supplemental.json、tools/ | 补充数据的来源记录与生成器 |
+| source/main/ChineseRegion/geodata/supplemental.json、source/main/ChineseRegion/tools/ | 补充数据的来源记录与生成器 |
 
 区域包记录所管理的默认值与对象变更，切换或卸载时按归属恢复。英文界面标签保持原样，月份、星期、日期时间与地名使用中文区域数据。地址选择器在启用中国区域且地址 Country 为 China／中国时工作；系统时区仍通过 Newton 原生城市设置。
 

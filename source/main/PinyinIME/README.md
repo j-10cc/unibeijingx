@@ -10,6 +10,7 @@
 - `dictionary-manifest.json`：生成来源与规模；当前覆盖 6,763 个 GB2312 汉字、3,006 个词语，含 3,256 个拼音键。
 - `Icon.newt`：Extras 图标；`tools/build_pinyin_dict.py`：离线词典生成器。
 - `Handwriting.newt` 提供两个手写框、自动候选和原生字段提交。`HandwritingMatcher.newt` 使用提速版容错一笔，优先一级字，并在一级匹配偏弱时按需多补一个二级候选。
+- `tools/handwriting_data.py`：正式 C 字库的 GB2312 字符枚举、模板读取、笔画特征提取及 HWR1 打包；`tools/build_handwriting_dict.py` 调用它生成或核验字库。
 - `Handwriting.bin` 与 `Secondary.bin` 分别保存一级 3,755 字和二级 3,008 字的 C 特征，共 123,213 字节。
 - `SingleCandidates.newt` 保留前五候选的顺序，复用本次识别的笔画代价，按分数补齐最多十个单字。
 - `PhraseMatcher.newt` 从 `Phrases.bin` 查双字词。`PhrasePad.newt` 在同一候选行显示单字或词组，并提供「逐字」按钮。
@@ -48,5 +49,7 @@ python3 source/main/PinyinIME/tools/build_handwriting_dict.py /path/to/graphics.
 ```
 
 省略 `--check` 会写回两份手写特征文件。派生特征按随包附带的 Arphic Public License 分发。[原样授权书](licenses/ARPHICPL.TXT)
+
+识别排序评估与 Einstein 回放见 [source/test/handwriting](../../test/handwriting/README.md)。
 
 用法与极快切换字段后的首键问题见[使用手册](../../../docs/USER_GUIDE.md)。项目代码采用 Apache-2.0，词库材料保留 MIT；版权和来源见[根 README](../../../README.md#许可来源与署名)及[第三方声明](../../../THIRD_PARTY_NOTICES.md)。

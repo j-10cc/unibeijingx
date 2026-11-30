@@ -1,4 +1,4 @@
-// Replay the same pen paths through the installed preview and its original matcher.
+// Replay current five-prefix and ten-candidate paths in the installed Pinyin.pkg.
 DefGlobalVar('ubxTenCandidateQueries, LoadBinary("Queries.bin"));
 DefGlobalVar('ubxTenReportLine, {
     _proto: protoStaticText,
@@ -30,7 +30,7 @@ DefGlobalVar('ubxTenReportLine, {
             local installed := GetGlobalVar('|ubxPinyinPart:UBX|);
             local pad := if installed then installed.theForm.handwritingPad else nil;
             if not pad or not pad.singleCandidates then begin
-                SetValue(self.report.lines[0], 'text, "Ten-candidate preview is missing");
+                SetValue(self.report.lines[0], 'text, "Pinyin.pkg with ten candidates is missing");
                 return nil;
             end;
             self.engine := Clone(pad);

@@ -1,6 +1,6 @@
 # 构建工具与发布介质规范
 
-本目录是产品构建与发布的统一入口。所有命令从**项目根目录**执行；依赖获取见 [external README](../../../external/README.md)，回归说明见 [test README](../../test/README.md)。
+本目录是产品构建与发布的统一入口。所有命令从**项目根目录**执行；依赖获取见 [external README](../../../external/README.md)，回归说明见 [source/test](../../test/README.md)。
 
 ## 代码组织
 
@@ -9,7 +9,7 @@
 | release_config.json | 基础版本、四包工程／长度／SHA-256／包头时间，以及 Encoding 版本和两侧 build |
 | build_release.py | 依次构建基础包、编码插件与后端、安装器、两份介质，最后记录清单 |
 | build.py | 基础四包的临时目录编译、版本校验及可复现检查 |
-| build_toolchain.sh、patches/ | 固定 tntk／NEWT/0 的本机构建与补丁 |
+| build_toolchain.sh、source/main/tools/patches/ | 固定 tntk／NEWT/0 的本机构建与补丁 |
 | manual_pdf.py | 将统一 Markdown 手册和截图渲染为一份 PDF |
 | package_final_media.py | 精确布局校验、ZIP／DMG 组装、签名核对及本地介质记录 |
 | requirements-resources.txt | 可选资源维护模块；PDF 所需的 ReportLab 按 external README 安装 |

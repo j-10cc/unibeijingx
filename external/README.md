@@ -100,13 +100,13 @@ python3.14 -m pip download --dest external/python/downloads -r source/main/tools
 python3.14 -m pip install --no-index --find-links external/python/downloads --target external/python/site-packages -r source/main/tools/requirements-resources.txt
 ```
 
-生成脚本的 PYTHONPATH 和操作步骤分别见[输入法](../source/main/PinyinIME/README.md)、[字体](../source/main/UniBeijingX/README.md)、[区域](../source/main/ChineseRegion/README.md)。这类生成会修改固定资源，普通编译无需运行。
+生成脚本的 PYTHONPATH 和操作步骤分别见[source/main/PinyinIME](../source/main/PinyinIME/README.md)、[source/main/UniBeijingX](../source/main/UniBeijingX/README.md)、[source/main/ChineseRegion](../source/main/ChineseRegion/README.md)。这类生成会修改固定资源，普通编译无需运行。
 
 - **Noto Sans CJK SC Regular 2.004**：从 [Sans2.004 发行](https://github.com/notofonts/noto-cjk/releases/tag/Sans2.004) 获取原始字体及 OFL，保存于 fonts/，供字库资源维护使用。
 - **Noto Sans Regular 2.015**：来源和版权见[第三方声明](../THIRD_PARTY_NOTICES.md)及 [Noto 工程](https://github.com/notofonts/latin-greek-cyrillic)；本版原文件来自 LibreOffice 随附资源。常规构建采用已保存 SFNT。
 - **大陆邮政原始快照**：保存为 `data/china-post/chinapost-sites-2026-10-15.json.gz`，来自[中国邮政网点查询](https://iframe.chinapost.com.cn/jsp/type/institutionalsite/SiteSearchJTApi.jsp?community=ChinaPostJT)。重建地区数据时使用上述日期的原始快照。
 - **补充地区数据**：维护于已提交的 `source/main/ChineseRegion/geodata/supplemental.json`，含逐来源 URL、日期及摘要，不要求构建时联网。
-- **手写数据**：`data/handwriting/` 可保存 Make Me a Hanzi 的 `graphics.txt`，以及 CASIA-OLHWDB 的 `Pot1.1Test.zip` 和 `Pot1.2Test.zip`。获取、许可及复测命令见[手写实验说明](../source/prototype/handwriting/README.md)。这些原始材料供本地资源维护和评估使用。
+- **手写数据**：`data/handwriting/` 可保存 Make Me a Hanzi 的 `graphics.txt`，以及 CASIA-OLHWDB 的 `Pot1.1Test.zip` 和 `Pot1.2Test.zip`。获取、许可及复测命令见[source/test/handwriting](../source/test/handwriting/README.md)。这些原始材料供本地资源维护和评估使用。
 
 字体继续采用 OFL，词库保留 MIT；HTML 数据的独立声明和其他资料许可入口集中在[根 README](../README.md#许可来源与署名)。
 
@@ -114,4 +114,4 @@ python3.14 -m pip install --no-index --find-links external/python/downloads --ta
 
 [Einstein](https://github.com/pguyot/Einstein) 源码／运行介质、ROM 和干净闪存可放在 emulator/；[Newt’s Cape／UNNA 相关资料](https://www.unna.org/)可按需保留在 reference/。这些材料用于模拟器验证和浏览器适配参考。
 
-合成检查代码在 source/test，生成物在 `.build/`，最终 ZIP／DMG 在 `release/`，目录约定见[源码说明](../source/README.md)。`docs/local/` 用于保留本地账户配置、个人导出和验证记录。
+合成检查代码在 source/test，生成物在 `.build/`，最终 ZIP／DMG 在 `release/`，目录约定见[source](../source/README.md)。`docs/local/` 用于保留本地账户配置、个人导出和验证记录。

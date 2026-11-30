@@ -6,12 +6,12 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| font-lite/、font-full/ | 各自的 Font.nprj、Font.newt、About.newt、Icon.newt 和最终 UniBeijingX.sfnt |
+| source/main/UniBeijingX/font-lite/、source/main/UniBeijingX/font-full/ | 各自的 Font.nprj、Font.newt、About.newt、Icon.newt 和最终 UniBeijingX.sfnt |
 | Font.newt | 安装／卸载、字体注册、回退判定、安装失败时的状态清理；位图数据留在包内 |
 | shared/ContentDisplay.newt | 中文与混合文字的绘制／字体适配，覆盖受支持的列表、菜单、日期、摘要和文件夹路径 |
 | shared/ContentFont.newt | 显示适配生命周期、视图观察、延迟刷新、变更记录及卸载恢复 |
 | shared/AboutView.newt | About 表单、产品版本和字体署名 |
-| icons/ | 已保存的 PNG 图标源 |
+| source/main/UniBeijingX/icons/ | 已保存的 PNG 图标源 |
 | tools/font_format.py | SFNT 表、Unicode cmap 和位图记录解析 |
 | tools/repair_12pt.py | 从原始轮廓重建 Lite 和 Full 共用的 12 点位图 |
 | tools/build_package_icons.py | 从已保存的 PNG 生成图标代码 |
@@ -29,7 +29,7 @@ python3 source/main/tools/build.py --check
 
 统一脚本编译全部四个基础包，把 `shared/*.newt` 复制到各字体临时工程后调用 tntk。字体输出为 `.build/current/base-packages/Font-Lite.pkg`、`Font-Full.pkg`。`--check` 各编译两次，核对配置哈希及 `release/UniBeijingX-1.1.0.zip` 中的包，需先准备对应介质。
 
-完整发布使用 `python3 source/main/tools/build_release.py`，详见[构建工具说明](../tools/README.md)。
+完整发布使用 `python3 source/main/tools/build_release.py`，详见[source/main/tools](../tools/README.md)。
 
 ## 资源维护
 

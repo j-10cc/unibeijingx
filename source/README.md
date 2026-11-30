@@ -1,27 +1,23 @@
 # 源码目录与开发流程
 
-本目录包含产品代码、固定资源和合成回归。所有命令均从**仓库根目录**执行；环境准备见 [external README](../external/README.md)。
+本目录包含产品代码、固定资源、合成回归与手写识别评估。所有命令均从**仓库根目录**执行；环境准备见 [external README](../external/README.md)。
 
 ```text
-source/
-  main/
-    UniBeijingX/      Lite／Full 字体、显示适配、About 与最终 SFNT
-    PinyinIME/        拼音、手写候选、词典及生成工具
-    ChineseRegion/    中文区域、日期解析、地址数据及生成工具
-    Encoding/         Newton 编码组件及 Mac 原生插件／后端／安装器
-    tools/            统一构建、PDF 渲染、打包与版本配置
-  test/
-    fixtures/         合成 VCF、ICS、JSON 输入
-    run.py            当前源码的回归入口
-  prototype/
-    handwriting/      识别实验、样本评估与回放工具
+source/main/UniBeijingX/   Lite／Full 字体、显示适配、About 与最终 SFNT
+source/main/PinyinIME/     拼音、手写候选、词典及生成工具
+source/main/ChineseRegion/ 中文区域、日期解析、地址数据及生成工具
+source/main/Encoding/      Newton 编码组件及 Mac 原生插件／后端／安装器
+source/main/tools/         统一构建、PDF 渲染、打包与版本配置
+source/test/               当前源码的回归入口与检查工具
+source/test/fixtures/      合成 VCF、ICS、JSON 输入
+source/test/handwriting/   正式手写识别基准与 Einstein 回放
 ```
 
 ## 代码架构
 
-Newton 侧使用 NewtonScript：字体负责显示，输入法负责向原生字段提交 Unicode，区域包负责 Locale 和地址辅助，Encoding 负责严格 GB2312 转换及文件交换所需的原生数据／应用适配。Mac 侧位于 Encoding/ncx，使用 Objective-C／Objective-C++／C++ 构建插件、编译型后端和安装器。
+Newton 侧使用 NewtonScript：字体负责显示，输入法负责向原生字段提交 Unicode，区域包负责 Locale 和地址辅助，Encoding 负责严格 GB2312 转换及文件交换所需的原生数据／应用适配。Mac 侧位于 source/main/Encoding/ncx，使用 Objective-C／Objective-C++／C++ 构建插件、编译型后端和安装器。
 
-详细入口见 [main 总览](main/README.md)、[字体](main/UniBeijingX/README.md)、[输入法](main/PinyinIME/README.md)、[区域](main/ChineseRegion/README.md)、[Encoding](main/Encoding/README.md)和 [NCX 扩展](main/Encoding/ncx/README.md)。
+详细入口见 [source/main](main/README.md)、[source/main/UniBeijingX](main/UniBeijingX/README.md)、[source/main/PinyinIME](main/PinyinIME/README.md)、[source/main/ChineseRegion](main/ChineseRegion/README.md)、[source/main/Encoding](main/Encoding/README.md)和 [source/main/Encoding/ncx](main/Encoding/ncx/README.md)。
 
 ## 构建顺序
 
@@ -48,11 +44,11 @@ python3 source/main/tools/build.py --check
 python3 source/main/tools/build_release.py --checks
 ```
 
-基础构建输出到 `.build/current/base-packages/`。`--check` 按发布配置中的版本读取基础 ZIP 或同名展开目录，当前为 `release/UniBeijingX-1.1.0.zip`。现有构建产物的独立回归见 [test README](test/README.md)。
+基础构建输出到 `.build/current/base-packages/`。`--check` 按发布配置中的版本读取基础 ZIP 或同名展开目录，当前为 `release/UniBeijingX-1.1.0.zip`。现有构建产物的独立回归见 [source/test](test/README.md)。
 
 ## 产物与目录约定
 
-- [tools README](main/tools/README.md) 规定版本来源、构建步骤及 ZIP／DMG 的精确布局。
+- [source/main/tools](main/tools/README.md) 规定版本来源、构建步骤及 ZIP／DMG 的精确布局。
 - 构建产物放在 `.build/`，测试输出按需放在 `output/`；`external/` 的依赖说明见其 README。
 - 修改生成资源或产品版本后，重新编译、检查并更新配置／清单；重新打包后记录介质的新哈希。
 

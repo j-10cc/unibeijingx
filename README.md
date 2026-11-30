@@ -34,14 +34,14 @@ Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，�
 | --- | --- |
 | [source](source/README.md) | 源码组织与完整开发流程 |
 | [source/main](source/main/README.md) | 四个产品组件及协作架构 |
-| [UniBeijingX](source/main/UniBeijingX/README.md) | 字体注册、显示适配与 About |
-| [PinyinIME](source/main/PinyinIME/README.md) | 拼音组合、词典与候选栏 |
-| [ChineseRegion](source/main/ChineseRegion/README.md) | Locale、日期解析与地址辅助 |
-| [Encoding](source/main/Encoding/README.md) | Newton 编码与文件交换组件 |
-| [Encoding/ncx](source/main/Encoding/ncx/README.md) | Mac 原生插件、后端及安装器 |
-| [构建与打包工具](source/main/tools/README.md) | 统一入口、版本校验、介质布局及清单 |
+| [source/main/UniBeijingX](source/main/UniBeijingX/README.md) | 字体注册、显示适配与 About |
+| [source/main/PinyinIME](source/main/PinyinIME/README.md) | 拼音组合、词典与候选栏 |
+| [source/main/ChineseRegion](source/main/ChineseRegion/README.md) | Locale、日期解析与地址辅助 |
+| [source/main/Encoding](source/main/Encoding/README.md) | Newton 编码与文件交换组件 |
+| [source/main/Encoding/ncx](source/main/Encoding/ncx/README.md) | Mac 原生插件、后端及安装器 |
+| [source/main/tools](source/main/tools/README.md) | 统一入口、版本校验、介质布局及清单 |
 | [source/test](source/test/README.md) | 合成输入回归与测试夹具 |
-| [source/prototype/handwriting](source/prototype/handwriting/README.md) | 手写原型、对照实验与回放工具 |
+| [source/test/handwriting](source/test/handwriting/README.md) | 正式手写识别基准与模拟器回放 |
 | [external](external/README.md) | 依赖组织、固定来源、获取及配置方法 |
 
 `master` 是正式主线。外部依赖实体、构建缓存、个人导出和测试状态不进入提交；`external` 仅提交 README。
