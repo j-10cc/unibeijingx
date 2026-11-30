@@ -39,8 +39,8 @@ python3 source/main/ChineseRegion/tools/build_china_atlas.py
 python3 source/main/ChineseRegion/tools/build_supplemental_atlas.py
 ```
 
-第二条可单独重建补充模块，不改写大陆 31 张表或 ChinaCodes.bin。台湾为 22 县市、368 行政地区及 290／817／819 三个特殊邮政地区，共 371 条三位前缀记录，不是逐门牌六位码。香港 18 区、澳门 7 堂区及路氹填海区提供地名辅助，不虚构本地邮编；港澳中层分组只用于地理导航，英文空邮编项会清空邮编。切换父级会清空从属 City／Zip Code。
+第二条可单独重建补充模块，不改写大陆 31 张表或 ChinaCodes.bin。台湾为 22 县市、368 行政地区及 290／817／819 三个特殊邮政地区，共 371 条三位地区前缀记录。香港 18 区、澳门 7 堂区及路氹填海区提供地名辅助，邮编字段留空；港澳中层分组只用于地理导航，英文空邮编项会清空邮编。切换父级会清空从属 City／Zip Code。
 
-来源 URL、获取日期及摘要在 supplemental.json；当前保存字库已包含补充地名所需字形，正常构建不需要历史追加脚本。更新源数据或生成资源后应重新核验，不能沿用旧包校验值。
+来源 URL、获取日期及摘要在 supplemental.json；当前保存字库已包含补充地名所需字形。更新源数据或生成资源后，重新编译、核验并更新发布配置中的包校验值。
 
 用户操作见[基础手册](../../../docs/USER_GUIDE_zh-CN.md)。项目代码采用 Apache-2.0，字体保留 OFL 1.1，事实数据保留各来源权利；完整署名和许可见[根 README](../../../README.md#许可来源与署名)与[第三方声明](../../../THIRD_PARTY_NOTICES.md)。

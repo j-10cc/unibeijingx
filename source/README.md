@@ -19,7 +19,7 @@ source/
 
 ## 代码架构
 
-Newton 侧使用 NewtonScript：字体负责显示，输入法负责向原生字段提交 Unicode，区域包负责 Locale 和地址辅助，Encoding 负责严格 GB2312 转换及文件交换所需的原生数据／应用适配。Mac 侧位于 Encoding/ncx，使用 Objective-C／Objective-C++／C++ 构建插件、编译型后端和安装器，不把开发用 Python 嵌入应用。
+Newton 侧使用 NewtonScript：字体负责显示，输入法负责向原生字段提交 Unicode，区域包负责 Locale 和地址辅助，Encoding 负责严格 GB2312 转换及文件交换所需的原生数据／应用适配。Mac 侧位于 Encoding/ncx，使用 Objective-C／Objective-C++／C++ 构建插件、编译型后端和安装器。
 
 详细入口见 [main 总览](main/README.md)、[字体](main/UniBeijingX/README.md)、[输入法](main/PinyinIME/README.md)、[区域](main/ChineseRegion/README.md)、[Encoding](main/Encoding/README.md)和 [NCX 扩展](main/Encoding/ncx/README.md)。
 
@@ -53,8 +53,8 @@ python3 source/main/tools/build_release.py --checks
 ## 产物与目录约定
 
 - [tools README](main/tools/README.md) 规定版本来源、构建步骤及 ZIP／DMG 的精确布局。
-- `release/`、`.build/`、`output/` 全部忽略；`external/` 仅 README 提交。
+- 构建产物放在 `.build/`，测试输出按需放在 `output/`；`external/` 的依赖说明见其 README。
 - `docs/` 中仅[基础手册](../docs/USER_GUIDE_zh-CN.md)、[Encoding 手册](../docs/USER_GUIDE_GB2312_zh-CN.md)和 `image/` 截图提交；本地记录放在被忽略的 `docs/local/`。
-- 修改生成资源或产品版本后，应重新编译、检查并更新配置／清单。完整介质含 PDF、签名及卷元数据，重新打包后的哈希应重新记录，不能沿用旧介质校验值。
+- 修改生成资源或产品版本后，重新编译、检查并更新配置／清单；重新打包后记录介质的新哈希。
 
 项目许可见 [LICENSE](../LICENSE)，第三方材料见[根目录来源与许可](../README.md#许可来源与署名)及[完整声明](../THIRD_PARTY_NOTICES.md)。

@@ -5,13 +5,13 @@
 ## 安装文件
 
 - `GB2312-Encoding-0.4.16-Local.dmg`：Mac 安装器、`GB2312 Encoding.pkg`、本手册和 LICENSE。
-- `UniBeijingX-1.0.1.zip`：中文字体 Full／Lite、拼音输入法、中文区域支持及含截图的使用手册。阅读中文至少需要安装一个字体包。
+- `UniBeijingX-1.1.0.zip`：中文字体 Full／Lite、拼音输入法、中文区域支持及含截图的使用手册。阅读中文至少需要安装一个字体包。
 
-Mac 需要 macOS 11 或更新版本和用户已有的 NCX 3.0.2（67）。Apple Silicon Mac 还需要 Rosetta。运行不需要 Python、开发工具或终端命令。本地安装版使用临时签名，未取得 Apple Developer ID 签名及公证；若系统阻止打开，请按 macOS“隐私与安全性”中的提示允许本应用。
+Mac 需要 macOS 11 或更新版本和用户已有的 NCX 3.0.2（67）。Apple Silicon Mac 还需要 Rosetta。运行不需要 Python、开发工具或终端命令。
 
 ## Mac 侧安装
 
-1. 打开 DMG，将“NCX GB2312 安装器.app”复制到 Mac 应用程序目录后打开。
+1. 打开 DMG，将“NCX GB2312 安装器.app”复制到 Mac 应用程序目录后打开。若系统阻止打开，请按 macOS“隐私与安全性”中的提示允许本应用。
 2. 点“选择已有 NCX…”，选择自己的原版 NCX.app。
 3. 点“选择副本位置…”，默认是 `~/Applications/NCX GB2312.app`。
 4. 点“生成独立副本”，完成后点“打开副本”。原版 NCX 保留。

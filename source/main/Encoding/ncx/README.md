@@ -1,6 +1,6 @@
 # NCX 原生扩展、后端与安装器
 
-本目录是 GB2312 Encoding 的 Mac 实现，当前显示版本 0.4.16、host build 70。用户在自己的 NCX 3.0.2（67）上生成独立副本；原版 NCX 和 Newton.framework 不随项目介质分发。用户运行不需要 Python。
+本目录是 GB2312 Encoding 的 Mac 实现，当前显示版本 0.4.16、host build 70。用户在自己的 NCX 3.0.2（67）上生成独立副本。用户运行不需要 Python。
 
 ## 主要代码架构
 
@@ -15,13 +15,13 @@
 | delivery/ | 图形安装器、连接设置、原生 TCP／FIFO 串口桥和重启组件 |
 | Bootstrap.m | 生成副本的原生启动适配 |
 
-插件和安装器／启动辅助为 Intel x86_64；UBXBackend 同时包含 x86_64、arm64。Apple Silicon 运行 Intel 部分需要 Rosetta。开发侧 Python 只负责编译，不嵌入应用。
+插件和安装器／启动辅助为 Intel x86_64；UBXBackend 同时包含 x86_64、arm64。Apple Silicon 运行 Intel 部分需要 Rosetta。Python 用于开发侧构建编排。
 
-联系人、日历和待办 Import 按条目新增；来源 UID 不用于修改或删除已有设备记录。在线数据只生成 VCF／ICS，不直接写设备。目标存储按签名绑定，回复丢失时停止并报告未知结果，不自动重发。旧回执／标记仅作读取兼容，不能启动已停用的直接同步任务。
+联系人、日历和待办 Import 按条目新增；来源 UID 不用于修改或删除已有设备记录。在线导出生成 VCF／ICS 文件，由用户从 Newton Import 导入。目标存储按签名绑定，回复丢失时停止并报告未知结果，不自动重发。
 
 ## 构建输入
 
-按 [external README](../../../../external/README.md)准备固定 NCX 源码头文件及用户原版 `/Applications/NCX.app`。构建器检查原应用与框架的固定哈希，安装器再按完整文件／符号链接清单识别用户输入。更换任意来源版本不等于可直接使用。
+按 [external README](../../../../external/README.md)准备固定 NCX 源码头文件及用户原版 `/Applications/NCX.app`。构建器检查原应用与框架的固定哈希，安装器再按完整文件／符号链接清单识别用户输入。
 
 ## 编译方法
 
@@ -38,9 +38,9 @@ python3 source/main/Encoding/ncx/build.py --output .build/current/plugin --app /
 python3 source/main/Encoding/ncx/build_delivery.py --output .build/current/installer --backend-bundle .build/current/plugin/UniBeijingXGB2312.bundle --app /Applications/NCX.app
 ```
 
-`build.py` 构建 Newton 编码包、双架构后端及插件，输出 `.build/current/plugin/UniBeijingXGB2312.bundle`。`build_native.py` 可单独构建后端，默认输出 `.build/current/UBXBackend`。`build_delivery.py` 使用插件 payload，生成 `.build/current/installer/NCX GB2312 安装器.app` 与用于完整性检查的 SourceManifest.mm，并验证临时签名。
+`build.py` 构建 Newton 编码包、双架构后端及插件，输出 `.build/current/plugin/UniBeijingXGB2312.bundle`。`build_native.py` 可单独构建后端，默认输出 `.build/current/UBXBackend`。`build_delivery.py` 使用插件 payload，生成 `.build/current/installer/NCX GB2312 安装器.app` 与用于完整性检查的 SourceManifest.mm。
 
-只构建了后端不足以制作安装器；安装器需要完整插件 payload。完整介质布局和版本检查见 [tools README](../../tools/README.md)。
+安装器的构建输入是完整插件 payload。完整介质布局和版本检查见 [tools README](../../tools/README.md)。
 
 ## 测试与使用
 

@@ -32,7 +32,7 @@ python3 source/main/tools/build_release.py --checks
 python3 source/test/run.py --installer '.build/current/installer/NCX GB2312 安装器.app'
 ```
 
-默认后端为 `.build/current/plugin/UniBeijingXGB2312.bundle/Contents/Helpers/UBXBackend`。若不传 `--installer`，默认回归不会执行安装器测试；安装器测试还需要其旁边的 SourceManifest.mm，因此不能仅把下载的 app 路径直接当作完整开发产物。
+默认后端为 `.build/current/plugin/UniBeijingXGB2312.bundle/Contents/Helpers/UBXBackend`。运行安装器测试时，传入 `--installer` 指定构建出的 app，并保留同目录的 SourceManifest.mm。
 
 ## 选择检查与 SDK 检查
 
@@ -43,7 +43,7 @@ python3 source/test/run.py --sdk --only TodoIdentityTests
 
 `--only` 使用上表的测试名或 Python 文件名；`--backend <路径>` 可指定已构建后端。只执行 LocalStandardTests 时同样需要实际后端。`--sdk` 是额外开关，需本机 `/Applications/NCX.app/Contents/Frameworks/Newton.framework`，Apple Silicon 上还需 Rosetta。
 
-串口桥会创建本机环回监听端口，受限沙箱须允许本机套接字；不应因此改用真实设备或占用用户的桥。安装器与 SDK 测试当前固定读取 `/Applications/NCX.app`，请使用 README 指定的 NCX 3.0.2（67）。
+串口桥会创建本机环回监听端口，受限沙箱须允许本机套接字。安装器与 SDK 测试当前固定读取 `/Applications/NCX.app`，请使用 README 指定的 NCX 3.0.2（67）。
 
 ## 结果与发布核验
 
@@ -56,6 +56,6 @@ python3 source/test/build_handwriting_replay.py \
 
 日志、测试程序、隔离设置及 JSON 结果放在 `.build/checks/`。不传 `--only` 时运行器会先清空该目录；要保留证据，可复制至被忽略的 `docs/local/`，核验后清理生成物。
 
-发布还应按 [tools README](../main/tools/README.md) 核对两份介质的版本、布局、内嵌包一致性和签名，并更新 RELEASE.json。合成回归结果不等同于真机、真实服务或所有任意输入的验证。
+发布还应按 [tools README](../main/tools/README.md) 核对两份介质的版本、布局、内嵌包一致性和签名，并更新 RELEASE.json。
 
 项目及测试代码采用 [Apache-2.0](../../LICENSE)，外部输入和引用许可见[第三方声明](../../THIRD_PARTY_NOTICES.md)。

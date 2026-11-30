@@ -2,7 +2,7 @@
 
 当前版本 **0.4.16**，Newton 包内部 build **49**，Mac 组件 build **70**，均由 [release_config.json](../tools/release_config.json) 驱动。用户操作见 [Encoding 使用手册](../../../docs/USER_GUIDE_GB2312_zh-CN.md)。
 
-## 功能与交换边界
+## 功能与文件格式
 
 | 数据 | 交换格式 | 导入方式与行为 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | Dates | UTF-8 ICS VEVENT | Newton Dock Import，按条目新增 |
 | 待办 | UTF-8 ICS VTODO | Newton Dock Import，按条目新增 |
 
-Graph／EWS 只读导出到 Mac 文件，再由用户从 Newton 导入；不直接同步设备、不回传修改、不维护 SQLite 来源映射。重复 Import 会新增副本，来源 UID 不选择已有设备记录。内部原生投影是实现细节，不是另一套公开用户交换格式；VCF／ICS 不应转存成 GB2312。
+Graph／EWS 只读导出到 Mac 上的 UTF-8 VCF／ICS 文件，再由用户从 Newton Import 导入。重复 Import 会新增副本，来源 UID 不选择已有设备记录。
 
 可选 Newt’s Cape 支持需用户另备 NTEncoding、浏览器和 NIE 环境，适用范围见手册。
 
@@ -28,7 +28,7 @@ Graph／EWS 只读导出到 Mac 文件，再由用户从 Newton 导入；不直�
 | tools/build.py | 生成固定 GB2312 映射并编译 Encoding.pkg |
 | [ncx/](ncx/README.md) | Mac 插件、原生后端、图形安装器及连接组件 |
 
-编码表使用 Python 标准库严格 `gb2312`，包含 7,445 条双字节映射，ASCII 按单字节处理。构建器核对两张表的固定 SHA-256，并归一包版本／时间；这与字体包的 8,416 个显示字符不是同一范围。
+编码表使用 Python 标准库严格 `gb2312`，包含 7,445 条双字节映射，ASCII 按单字节处理。构建器核对两张表的固定 SHA-256，并归一包版本／时间。
 
 ## 编译
 

@@ -44,7 +44,7 @@
     }
   },
   "sources": {
-    "docs/USER_GUIDE_GB2312_zh-CN.md": "1ca98f52b8f44c6a17a684f524aab240d845bd15b146a476c27e5fe0ff655d6e",
+    "docs/USER_GUIDE_GB2312_zh-CN.md": "b1c7b2c0f24249bce1a3361883665833e9323b1705bc804d123481d35ac706ae",
     "docs/USER_GUIDE_zh-CN.md": "9cd39d612cba18f3a3998d16ef181446fa7c5e75d35c11a1885a6f5a95e28ac1",
     "docs/image/locale-country.png": "4052883e35446477f0f9f2f017dd398cbf996857fddddee3149e4c067ed735e4",
     "docs/image/pinyin-candidates.png": "7bdbb2f96cce11cc8c948d99ab91632ce57f5e82dc9ce5fc9cc1ba4802b0b5d4",
@@ -91,7 +91,7 @@
     "source/main/ChineseRegion/Icon.newt": "ff80980d44b4fca035752e40886fb01c6c170242e955c907a218738a470aa68a",
     "source/main/ChineseRegion/LocalizationUI.sfnt": "bb7eab47752b802947b5731fbd8eb6350e4e47664bef83ecea5d18dc0e94c7e8",
     "source/main/ChineseRegion/NamesLocalization.newt": "6ee96f2de7a5e6d9ce62d10649d8b77779951cb3e933f0dbc0338ffe74dfb61b",
-    "source/main/ChineseRegion/README.md": "cbc001ac9d6f0817f3e01f60f7112049bdc3f6acf2ce8275ddc0e9fa9fddc243",
+    "source/main/ChineseRegion/README.md": "bac181e65d01f1dc29ed58250792309c19aa8812eb6eb24c6e1677c1ca0a577d",
     "source/main/ChineseRegion/Region.newt": "8513d10b33d0fa41e26a6b024461665a2dba00713256b2955a878ff2b1817382",
     "source/main/ChineseRegion/Region.nprj": "f7c91b7becc032cf80ed66d62d199f8c9ef6ca72c4ee0f62aa8eec9a4e9b93cc",
     "source/main/ChineseRegion/RegionsLocalization.newt": "079dc8b949c42cbaf944e0f4183d9908f8086e7e0c5316a234ea36d41a473a38",
@@ -110,7 +110,7 @@
     "source/main/Encoding/NativeImport.newt": "65dd61b72d8980911567b1ba71f647e385331fd27d1dd2e3d06896463262f447",
     "source/main/Encoding/Notifications.newt": "4157720db7ade68ddb8e47fcea935f15e5cba2bcb15534a7674623ae43e408e8",
     "source/main/Encoding/PIM.newt": "5486f8a71f1af6bb356ce76562e5251abcf852db6b7c251c4e385e2f117ecdb9",
-    "source/main/Encoding/README.md": "dcefc5c83fcedf5c512b994d79697ed70e996e54efc9fb70c3cd246539cc668e",
+    "source/main/Encoding/README.md": "f2e5a2c3f229bd79d959c7261fae51c01e8733f648586911b4d1c7828da471f8",
     "source/main/Encoding/RecurringTodo.newt": "a84eb668f447d87444dea62e770af1745bf4caaa2eb1705e7e2b9a0019249d66",
     "source/main/Encoding/Replacement.newt": "c967c84dd3231efbeb107e4141d12f9feb700753b7ef351281efb09bf37b56ee",
     "source/main/Encoding/ToDoEditor.newt": "e17b8990db0a2f997e6c764109443d9c3da35ea93f565b6cd03a6cfb920482cb",
@@ -128,7 +128,7 @@
     "source/main/Encoding/ncx/OnlineWindow.mm": "bf5b2020c0a0c43051b928e505202f39e18c99598319efc7a42c76d6ca04d55d",
     "source/main/Encoding/ncx/OperationLog.h": "c37461d9da3210e6db5363b6a3cb9a9f8eed91b9a6bf1ab0a457bcddb389f24d",
     "source/main/Encoding/ncx/OperationLog.mm": "fb71d71a457b9f76ee0ce18befe692a7c43e942dec1268ea8c8e35836f443d52",
-    "source/main/Encoding/ncx/README.md": "9556c77d1d1539029c7e13a76984f40bc89f65d2538e2e2ae02f50485274b54e",
+    "source/main/Encoding/ncx/README.md": "8ecdfe22d8278a9542de7c30c997f267f4bd67c4c9053ac69fb26f9f6622772a",
     "source/main/Encoding/ncx/RPCGuard.h": "d9f605d0005d835b019c373688a0f80542d40bb6a9bc9ffa3842021971489df9",
     "source/main/Encoding/ncx/RecordCoordinator.inc": "02cd2ccc342097a1fd219f5ca01e209b70de5a43da6c8d55c2d3ea668eb7601f",
     "source/main/Encoding/ncx/RecordFiles.h": "db896267539a0201a628da9d0fd3edb3aca2e40bd7ecf1f0ea4e932514b1fd15",
@@ -186,7 +186,7 @@
     "source/main/PinyinIME/PhrasePad.newt": "28b9e1ba696a440e48ff5ea2920a0c541235cbd3b78a77b5d88a1b589907c1cb",
     "source/main/PinyinIME/Phrases.bin": "01fda0e070348e05d267ed4c83db74a2cb1a6ac77264e910cefc745e90bf9307",
     "source/main/PinyinIME/Pinyin.nprj": "c816163e171b013692a7d953a0744998850ed2416c10217df49f79ad6faa087d",
-    "source/main/PinyinIME/README.md": "c01359568a22f09b53276f2a70cb35c8f714dd1ca3eca1fdad1f7b12cd90298a",
+    "source/main/PinyinIME/README.md": "7d15896e5387f1693167bd3fee59e07dd1e22af8ec9aa17748c80d517c6a9598",
     "source/main/PinyinIME/Secondary.bin": "e6c494da982b8d2eee1cbe7a1ac4cafc4cff4397b9cde7d7311ca313496db9ab",
     "source/main/PinyinIME/SingleCandidates.newt": "1eadee8444f1fe62a2e14a95fe30e4c7feab3eb9cec2a793efac05163abbb59d",
     "source/main/PinyinIME/dictionary-manifest.json": "d48601ea8c843e963fc6b3e351ab5e6193236e7f50cc7422bb134162219623b9",
@@ -194,8 +194,8 @@
     "source/main/PinyinIME/tools/build_handwriting_dict.py": "9afbac1c5d4b1ef4a80aa7cac08fe6a1d2c138dae85e161c8a91ed48e6ffa91e",
     "source/main/PinyinIME/tools/build_phrase_dict.py": "cf0d8b63e56e5759d967f79290f26f17d9b5ccca315335a34e8c0d89dca52478",
     "source/main/PinyinIME/tools/build_pinyin_dict.py": "717ebae2a910f79cadf7b9256dc6147d6e1a092725d9be655e14777a60c33edd",
-    "source/main/README.md": "59e25e2e5544c263d7a1514cb47157c559a4bd907d4915d22261ab5b94a984ac",
-    "source/main/UniBeijingX/README.md": "ee66a81ba46a9e24223c191618c18ff0bcd7183032da5305dd0c6c95b7071bc8",
+    "source/main/README.md": "101c9b47bbba686eae9685536d0815713e7de63cda4d4e4dd80832491d4be025",
+    "source/main/UniBeijingX/README.md": "e2b7e2cf058f86fafba1a17c90784d0da67eb902052e8ee940052a1c06c4cc3e",
     "source/main/UniBeijingX/font-full/About.newt": "4d2b073b15e15d7d40887cd57f9ba77431fbaa91046076aeb1c543b84f5b06b8",
     "source/main/UniBeijingX/font-full/Font.newt": "4615f6db147b777b8bc8ebc30b7bf0608a7e06dd815157ffbe14eff0418a5cb7",
     "source/main/UniBeijingX/font-full/Font.nprj": "20a5bc257a37b60b8b6bb1f999f9be8bf9b12baf7a57b2a0eadbfdd6f235b7b6",
@@ -216,7 +216,7 @@
     "source/main/UniBeijingX/tools/build_package_icons.py": "58cbaaa004400e6d38126d88804da21cb324856bbd1b94370bab24ca4a8f93ab",
     "source/main/UniBeijingX/tools/font_format.py": "697093cbcf455665490f81be449bac4e0742f45523aa34833d5b15a48596accb",
     "source/main/UniBeijingX/tools/repair_12pt.py": "0922d667b2ee5e7982175eb5f210eff1c145788d0a7b397c9b16559586f4839d",
-    "source/main/tools/README.md": "07a249ef5402858b2b9c109655d44280a6e351de8401aa3ef83502217f65bf30",
+    "source/main/tools/README.md": "f8d0adf2f05ea0f5216fc176405ed7a6e6b7021c824dafc61d8592cf71c3299d",
     "source/main/tools/build.py": "98deccaa20db2d458d883af1989f45feddaea8dbdc92e1f39ca57715ca8d68ae",
     "source/main/tools/build_release.py": "c2acd44c69d535fd51b2380cc90c7b29b8d6dc75cfa8e4fb547ab8070ebae576",
     "source/main/tools/build_toolchain.sh": "3afb275e96b04b47377502b6d52da04dc380148b6502a95226f2caab49736895",
@@ -234,7 +234,7 @@
     "source/test/LocalStandardTests.mm": "dd4c1e71e9e0c43f537e97902ec5263e25271f6c0e9d8bfa5caa00ce322c61bd",
     "source/test/NativeImportTests.mm": "1b8a38641352289992d9e5c648896218b5aea20fa07a546850642a1e5b8583da",
     "source/test/OperationLogTests.mm": "ba8a2f48b153da5380f9e2bcb160dffd1ac94fce02d446bba89124b0951fb329",
-    "source/test/README.md": "e08ea74c700db1ac24dca02729ddb0510815f3b278b9563252a914a7fdbbd597",
+    "source/test/README.md": "19df53e69fe0b631a7eddc03b66c0b2d2080c3f70a57775c00705093848ab8c1",
     "source/test/SerialBridgeTests.cpp": "5c3efbe8d030dd053ff9893ac8428ba30028770d7e5e7961f7913351c3aefb81",
     "source/test/TodoIdentityTests.mm": "8657aefb0fdc07b024370169728569f9cc5b06194b79816b85a2b48b6f024b19",
     "source/test/build_handwriting_replay.py": "19358f96ec434e20102b44e0d138b70c055104b70bc2a1536d5c6645302dcc63",
@@ -249,21 +249,21 @@
     "source/test/fixtures/tasks.ics": "8ebca180110ef6ca166faceab94b475910b149a5fd2a6faef027b79257a2051c",
     "source/test/run.py": "b571d4fa8e67f539a4172e69d44c3a53755054a15715837f3dc36c8e3152ce0b",
     ".gitignore": "477225ed3a319d1a422b21f5750f760407c28a839fdb5c9889d04b18329783f0",
-    "README.md": "6f3bfaf5ff0328b3fc03fa1fa7f73e0f94e73fec1652c0a8f9be09457f829ab0",
+    "README.md": "eaac6037eecc73fc1b35f70045b9bb8ffcf9e05210e1fe83d4fad0044a15c1b6",
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "THIRD_PARTY_NOTICES.md": "3d1d900057ff6a04e15adeb6e05076f2c721d119bf80bcd9e9f53a64b159b9c3",
-    "external/README.md": "4714031d7c95d23d23de478294db4ec0cdef221071f1d8e7fb3bfcc958187569",
-    "source/README.md": "7c0dc34871cbacfa1c377a5bc039b9367db7b7cba9060f7c883f67df244571ac"
+    "external/README.md": "2b70b1aab68d745f76bf34493321fe5e4cb3c595a2bbf0594bda9217888d0750",
+    "source/README.md": "3ab3632800d871f2edcec17569db2f914398f41964eac32afc116231001cb5ac"
   },
   "media": {
-    "GB2312-Encoding-0.4.16-Local.dmg": "a2ca52a37f05a5221cfee5e1b9096d31d1c60ec51e915db18e859106f1e2bf0d",
+    "GB2312-Encoding-0.4.16-Local.dmg": "1ba429b107b87c59e409f2ee0547de5ecf734391a5fbd29e02cd589a856d9e25",
     "UniBeijingX-1.1.0.zip": "841a6412fdb874d53d868fa6c9e2bca4fcfab6db6262d378f0d7590d4d739c61"
   },
   "verification": {
     "date": "2026-11-18",
     "base_packages_rebuilt_twice": true,
     "base_zip_layout_and_licenses_verified": true,
-    "encoding_media_reused": true,
+    "encoding_media_reused": false,
     "synthetic_assertions_passed": 40,
     "checks": {
       "check_handwriting_assets.py": 4,
@@ -298,6 +298,18 @@
     },
     "additional_observation": {
       "ChineseRegion.pkg": "Archive payload identical to the previous 1.1.0. Full registered the locale. On Lite the optional package was stored but did not activate when packages were installed in succession. The three input paths passed on Lite."
+    },
+    "documentation_revision": {
+      "date": "2026-11-30",
+      "readmes_updated": 12,
+      "local_links_checked": 92,
+      "product_sources_unchanged": true,
+      "base_zip_reused": true,
+      "encoding_installer_files_modes_and_symlinks_unchanged": true,
+      "encoding_newton_package_unchanged": true,
+      "encoding_manual_matches_source": true,
+      "encoding_layout_and_signature_verified": true,
+      "encoding_previous_media_sha256": "a2ca52a37f05a5221cfee5e1b9096d31d1c60ec51e915db18e859106f1e2bf0d"
     }
   }
 }

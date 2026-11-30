@@ -14,7 +14,7 @@
 - `SingleCandidates.newt` 保留前五候选的顺序，复用本次识别的笔画代价，按分数补齐最多十个单字。
 - `PhraseMatcher.newt` 从 `Phrases.bin` 查双字词。`PhrasePad.newt` 在同一候选行显示单字或词组，并提供「逐字」按钮。
 
-候选栏保存组合状态，通过 ABC 调出原生键盘并绑定输入目标，选词后写入原生字段。关闭可重新打开；卸载时移除候选栏及自己登记的回调。字体用于显示提交内容，区域包不是输入法的安装前置条件。
+候选栏保存组合状态，通过 ABC 调出原生键盘并绑定输入目标，选词后写入原生字段。关闭可重新打开；卸载时移除候选栏及自己登记的回调。字体用于显示提交内容，输入法与区域包可分别安装。
 
 点候选栏的「手写」进入补充输入。单字候选一行最多 10 项。两个框都有字且命中词表时，可直接选择双字词，也可点「逐字」依次选字。提交后清空两框继续写。点手写面板的「拼音」返回拼音栏。字库和词表随源码保存，常规构建无需下载模板数据。
 
@@ -37,7 +37,7 @@ python3 source/main/tools/build.py --check
 PYTHONPATH="$PWD/external/python/site-packages" python3.14 source/main/PinyinIME/tools/build_pinyin_dict.py
 ```
 
-生成器读取 jieba 词频和 pypinyin 读音，写回 Dictionary.newt 与清单；字符以 GB2312 汉字为基础，词语按频率和内置常用词选择。生成是产品资源变更，需重新编译、核验并更新发布配置。
+生成器读取 jieba 词频和 pypinyin 读音，写回 Dictionary.newt 与清单；字符以 GB2312 汉字为基础，词语按频率和内置常用词选择。生成后重新编译、核验并更新发布配置。
 
 更新 Dictionary.newt 后，运行 `python3 source/main/PinyinIME/tools/build_phrase_dict.py` 同步手写词表。加 `--check` 可核对当前文件。词表包含 2,782 个 GB2312 双字词，占 11,128 字节。
 

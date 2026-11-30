@@ -1,4 +1,4 @@
-# 产品源码与组件边界
+# 产品源码与组件架构
 
 当前组合为 UniBeijingX 1.1.0 与 GB2312 Encoding 0.4.16。单一版本来源是 [tools/release_config.json](tools/release_config.json)，完整构建入口为 `python3 source/main/tools/build_release.py`。
 
@@ -14,7 +14,7 @@
 
 ## 主要架构
 
-字体、输入法和区域包可独立选择，Newton 内部文本使用 Unicode；GB2312 编码组件处理交换边界，不代替字体或输入法。Notes 通过 GB2312 TXT 交换；Names、Dates 和待办通过 UTF-8 VCF／ICS 保留受支持的标准及原生字段。
+字体、输入法和区域包可独立选择，Newton 内部文本使用 Unicode；GB2312 编码组件负责文件交换时的字符转换。Notes 通过 GB2312 TXT 交换；Names、Dates 和待办通过 UTF-8 VCF／ICS 保留受支持的标准及原生字段。
 
 Mac 插件在 NCX 中提供界面与 Dock 操作，编译型后端处理本地文件和 Graph／EWS 只读导出，安装器从用户原版 NCX 生成独立副本。联系人、日历和待办的 Import 按条目新增；来源 UID 不用于更新或删除设备已有记录。
 
@@ -27,6 +27,6 @@ python3 source/main/tools/build.py
 python3 source/main/tools/build_release.py
 ```
 
-第一条只构建四个基础包，第二条构建全部组件与两份用户介质。临时产物在 `.build/current/`，最终 ZIP／DMG 在被 Git 忽略的 `release/`；校验和与源码快照记录于根目录 `RELEASE.json`。
+第一条只构建四个基础包，第二条构建全部组件与两份用户介质。临时产物在 `.build/current/`，最终 ZIP／DMG 在 `release/`；校验和与源码快照记录于根目录 `RELEASE.json`。
 
 合成回归位于 [source/test](../test/README.md)。项目及第三方许可见 [LICENSE](../../LICENSE) 和 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。

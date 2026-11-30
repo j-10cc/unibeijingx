@@ -24,9 +24,9 @@
 | UniBeijingX-1.1.0.zip | 四个基础 PKG、PDF 使用手册及许可；[字体、输入法与区域手册](docs/USER_GUIDE_zh-CN.md) |
 | GB2312-Encoding-0.4.16-Local.dmg | 图形安装器、独立 Newton 编码包、Markdown 手册及许可；[Encoding、文件交换与在线导出手册](docs/USER_GUIDE_GB2312_zh-CN.md) |
 
-Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，保留原版。Mac 运行环境为 macOS 11 或更新版本；Apple Silicon 运行 Intel NCX 和安装器需 Rosetta。用户运行不需要 Python。当前安装版使用临时签名，未取得 Apple Developer ID 签名及公证。
+Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，保留原版。Mac 运行环境为 macOS 11 或更新版本；Apple Silicon 运行 Intel NCX 和安装器需 Rosetta。用户运行不需要 Python。
 
-字库不覆盖全部 Unicode。反复热装卸的 `-10061` 权限访问异常尚未解决，已知触发场景和规避方法见基础手册；文件导入的目标存储、重复新增及结果未知处理见 Encoding 手册。
+反复热装卸可能触发 `-10061` 权限访问异常，触发场景和规避方法见基础手册；文件导入的目标存储、重复新增及结果未知处理见 Encoding 手册。
 
 ## 目录与开发导航
 
@@ -44,8 +44,6 @@ Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，�
 | [source/prototype/handwriting](source/prototype/handwriting/README.md) | 手写原型、对照实验与回放工具 |
 | [external](external/README.md) | 依赖组织、固定来源、获取及配置方法 |
 | docs | 两份使用手册与 `image/` 截图进入 Git；`local/` 的个人导出和验证记录忽略 |
-| release | 当前交付的基础 ZIP 与 Encoding DMG |
-| RELEASE.json | 维护中的源码及最终介质 SHA-256，与已记录的验证信息 |
 
 `master` 是正式主线；5.3 界面汉化保留于独立 `feature/dev5.3` 分支，不属于这两份发布介质。外部依赖实体、构建缓存、个人导出和测试状态不进入提交；`external` 仅提交 README。
 
@@ -76,9 +74,9 @@ Copyright 2026 j10cc · [j10cc.site](https://www.j10cc.site)。项目代码采�
 | jieba 0.42.1 | [jieba](https://github.com/fxsjy/jieba)，Copyright 2013 Sun Junyi | 词频与常用词；MIT |
 | pypinyin 0.55.0 | [pypinyin](https://github.com/mozillazg/python-pinyin)，Copyright 2016 mozillazg、闲耘 | 拼音及候选映射；MIT |
 | Make Me a Hanzi 笔画中线 | [Make Me a Hanzi](https://github.com/skishore/makemeahanzi/blob/master/COPYING)，© 1999 Arphic Technology Co., Ltd. | 手写模板的 C 方向特征；Arphic Public License |
-| 地名、邮编与地址资料 | 中国邮政、中华邮政、香港及澳门相关公开资料，逐来源见第三方声明 | 地址填写辅助；仅作事实数据来源署名，不将其声明为 Apache／MIT 授权数据 |
+| 地名、邮编与地址资料 | 中国邮政、中华邮政、香港及澳门相关公开资料，逐来源见第三方声明 | 地址填写辅助；资料用于事实数据查询，相关权利归各来源所有 |
 | HTML 命名字符引用数据 | CPython `html.entities`，见[随源许可声明](source/main/Encoding/ncx/native/HTML-REFERENCES-NOTICE.txt) | 原生 HTML 字符引用解码；保留原有许可与版权 |
 
-派生字体名称为 UniBeijingX，保留上游版权。楷体“中”图标由宿主 STKaiti 字形生成，只保存生成位图，不分发 STKaiti 字体文件。地区数据包含大陆邮政网点快照、台湾三位地区前缀及港澳地名；港澳不虚构邮编，网点／地区资料不等同于逐门牌投递范围。
+派生字体名称为 UniBeijingX，保留上游版权。楷体“中”图标由宿主 STKaiti 字形生成，项目保存生成后的图标位图。地区数据包含大陆邮政网点快照、台湾三位地区前缀及港澳地名；台湾使用三位地区前缀，港澳邮编字段留空，大陆数据按邮政网点提供邮编候选。
 
-完整来源、获取日期、版权及字体／词库许可正文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。构建工具保留其上游许可；NCX、Newton.framework、Newton ROM 和可选浏览器软件由使用者另行取得，不包含在本项目用户介质中。
+完整来源、获取日期、版权及字体／词库许可正文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。构建工具保留其上游许可；NCX、Newton.framework、模拟器与浏览器的获取方法见 [external README](external/README.md)。
