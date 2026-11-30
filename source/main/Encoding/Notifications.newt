@@ -1,0 +1,92 @@
+// Display-only integration for the OS 2.1 notification slip. The stock alarm
+// service, callbacks, Snooze and persisted records remain owned by Newton.
+DefGlobalVar('ubxNotificationProto,{
+ changed:nil,watcher:nil,
+ findNotification:func() begin
+  local v:=GetKeyView();local depth:=0;
+  while v and depth<16 do begin
+   if v.preallocatedContext='notification and v.debug=78008 then return v;
+   if v=GetRoot() then return nil;v:=v:Parent();depth:=depth+1;
+  end;return nil;
+ end,
+ forget:func(view,restore) begin
+  if HasSlot(view,'|ubxNotificationFont:UBX|) then begin
+   if HasSlot(view,'ubxDatesFontSaved) then begin
+    if restore and view.viewCObject then begin SetValue(view,'viewFont,view.ubxDatesFontSaved);view:Dirty();end;
+    RemoveSlot(view,'ubxDatesFontSaved);
+   end;
+   RemoveSlot(view,'|ubxNotificationFont:UBX|);
+  end;
+ end,
+ prune:func(restoreAll) begin
+  local keep:=[];local removed:=[];
+  foreach view in self.changed do begin
+   if restoreAll or not view.viewCObject or not HasSlot(view,'ubxDatesFontSaved) then begin
+    self:forget(view,restoreAll);AddArraySlot(removed,view);
+   end else AddArraySlot(keep,view);
+  end;
+  self.changed:=keep;
+  // Cooperate with Font 1.0's pre-uninstall restoration list. This ensures
+  // no live notification retains its sfnt when the font is removed first.
+  local dates:=GetRoot().calendar;
+  if IsArray(dates.ubxDatesChanged) then begin
+   local active:=[];foreach view in dates.ubxDatesChanged do if not SetContains(removed,view) then AddArraySlot(active,view);
+   if Length(active)=0 then RemoveSlot(dates,'ubxDatesChanged) else SetValue(dates,'ubxDatesChanged,active);
+  end;
+ end,
+ apply:func() begin
+  local font:=GetGlobalVar('|ubxFontPart:UBX|);
+  // The original font identified this display contract with a build string.
+  // New companions report a numeric style capability; their release label is
+  // not an ABI and must not silently disable native reminder rendering.
+  local compatible:=font and IsFunction(font.containsChinese) and
+   ((IsInteger(font.contentStyleRevision) and font.contentStyleRevision>=5) or
+    (IsString(font.displayRevision) and StrEqual(font.displayRevision,"5.2r2-display-dev15")));
+  if not compatible then begin self:prune(true);return nil;end;
+  self:prune(nil);local root:=self:findNotification();if not root then return nil;
+  local queue:=[root];local i:=0;
+  while i<Length(queue) and i<80 do begin
+   local v:=queue[i];i:=i+1;
+   if v.viewCObject then begin
+    if IsString(v.text) and font:containsChinese(v.text) and not HasSlot(v,'ubxDatesFontSaved) then begin
+     local original:=v.viewFont;
+     if original=nil or GetFontFamilySym(original)<>'beijing then begin
+      SetValue(v,EnsureInternal('ubxDatesFontSaved),original);
+      SetValue(v,EnsureInternal('|ubxNotificationFont:UBX|),true);
+      local dates:=GetRoot().calendar;
+      if not IsArray(dates.ubxDatesChanged) then SetValue(dates,EnsureInternal('ubxDatesChanged),[]);
+      AddArraySlot(dates.ubxDatesChanged,v);AddArraySlot(self.changed,v);
+      SetValue(v,'viewFont,EnsureInternal({family:'beijing,size:if original then GetFontSize(original) else 12,face:if original then GetFontFace(original) else 0}));
+      v:Dirty();
+     end;
+    end;
+    foreach child in v:ChildViewFrames() do AddArraySlot(queue,child);
+   end;
+  end;
+ end,
+ idle:func() begin
+  local c:=GetGlobalVar('|ubxEncoding:UBX|);
+  if c then begin
+   // Built-in application methods may not be ready at the first cold-boot
+   // callback. Retry the idempotent startup before native editor work.
+   try c:startNotifications() onexception |evt.ex| do nil;
+   try c.namesLinks:finish() onexception |evt.ex| do nil;
+   try c.todoEditor:attach() onexception |evt.ex| do nil;
+   try c.notifications:apply() onexception |evt.ex| do nil;
+  end;
+  return 250;
+ end,
+ start:func() begin
+  self.changed:=[];
+  local idle:=Clone(self.idle);idle.argFrame:=nil;
+  self.watcher:=BuildContext({_proto:protoStaticText,_parent:GetRoot(),viewBounds:{left:-4,top:-4,right:-3,bottom:-3},viewFlags:0,ViewIdleScript:TotalClone(idle)});
+  self.watcher:Open();self.watcher:SetupIdle(250);
+ end,
+ stop:func() begin
+  if self.watcher then begin
+   if self.watcher.viewCObject then begin self.watcher:SetupIdle(0);self.watcher:Close();end;
+   self.watcher:=nil;
+  end;
+  self:prune(true);
+ end
+});

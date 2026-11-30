@@ -1,0 +1,397 @@
+DefGlobalVar('ubxHandwritingFont, {family: 'beijing, face: 0, size: 12});
+DefGlobalVar('ubxHandwritingAsset, LoadBinary("Handwriting.bin"));
+DefGlobalVar('ubxHandwritingSecondary, LoadBinary("Secondary.bin"));
+
+DefGlobalVar('ubxHandwritingInk, {
+    viewClass: clView,
+    viewFlags: vVisible + vClickable + vStrokesAllowed,
+    // The one-pixel frame width occupies bits starting at vfPenShift.
+    viewFormat: vfFillWhite + vfFrameBlack + 256,
+    ViewSetupDoneScript: func() begin self:Parent().inkViews[self.position] := self; end,
+    ViewClickScript: func(unit) begin
+        local pad := self:Parent();
+        pad.strokeRevision := pad.strokeRevision + 1;
+        return 'skip;
+    end,
+    ViewStrokeScript: func(unit) begin
+        local pad := self:Parent();
+        local strokes := pad.strokes[self.position];
+        local raw := GetPointsArray(unit);
+        if not raw or Length(raw) < 2 or Length(strokes) >= 40 then return true;
+        local bounds := self:GlobalBox();
+        local path := [];
+        for i := 0 to Length(raw)-2 by 2 do begin
+            AddArraySlot(path, raw[i+1]-bounds.left);
+            AddArraySlot(path, raw[i]-bounds.top);
+        end;
+        // A new batch takes the live caret, including a move since the last commit.
+        if Length(pad.strokeOrder) = 0 then pad:bindTarget(nil);
+        pad:settleTarget();
+        AddArraySlot(pad.strokeOrder, self.position);
+        AddArraySlot(strokes, path);
+        pad:updateInk();
+        return true;
+    end,
+    ViewDrawScript: func() begin
+        local grid := {penSize: 1, penPattern: vfGray};
+        local ink := {penSize: 2, penPattern: vfBlack};
+        self:DrawShape(MakeLine(47, 1, 47, 94), grid);
+        self:DrawShape(MakeLine(1, 47, 94, 47), grid);
+        foreach path in self:Parent().strokes[self.position] do begin
+            self:DrawShape(MakeLine(path[0], path[1], path[0]+1, path[1]), ink);
+            for i := 2 to Length(path)-2 by 2 do
+                self:DrawShape(MakeLine(path[i-2], path[i-1], path[i], path[i+1]), ink);
+        end;
+    end,
+});
+
+DefGlobalVar('ubxHandwritingPad, {
+    _proto: protoFloater,
+    viewBounds: {left: 8, top: 270, right: 312, bottom: 434},
+    data: ubxHandwritingAsset,
+    secondaryData: ubxHandwritingSecondary,
+    adaptiveSecondary: true,
+    repair: ubxHandwritingEditMatcher,
+    owner: nil,
+    target: nil,
+    targetApp: nil,
+    capturedText: nil,
+    caret: nil,
+    caretBox: nil,
+    settling: true,
+    selection: nil,
+    strokes: nil,
+    matches: nil,
+    notice: "",
+    candidateLine: nil,
+    candidateIndex: nil,
+    inkViews: nil,
+    strokeOrder: nil,
+    strokeRevision: 0,
+    chosenText: "",
+    awaitingBoxes: nil,
+    status: nil,
+
+    ViewSetupFormScript: func() begin
+        self.strokes := [[], []];
+        self.strokeOrder := [];
+        self.matches := [];
+        self.inkViews := [nil, nil];
+        self.awaitingBoxes := [];
+        self.chosenText := "";
+    end,
+
+    ViewQuitScript: func() begin
+        if self.owner and self.owner.viewCObject then begin
+            self.owner.activeHandwritingPad := nil;
+            self.owner:Show();
+        end;
+        inherited:?ViewQuitScript();
+    end,
+
+    bindTarget: func(place) begin
+        local target := GetKeyView();
+        local offsets := GetHiliteOffsets();
+        local selection := nil;
+        if offsets and Length(offsets) = 1 and
+                (not target or offsets[0][0] = target) then begin
+            selection := offsets[0];
+            target := selection[0];
+        end;
+        if not target or not target.viewCObject or
+                (target.text <> nil and not IsString(target.text)) then return nil;
+        self.targetApp := GetView('viewFrontMostApp);
+        :rememberTarget(target, selection);
+        if place then begin
+            local bounds := target:GlobalBox();
+            if bounds and bounds.top >= 255 then
+                self.viewBounds := {left: 8, top: 58, right: 312, bottom: 222};
+        end;
+        return true;
+    end,
+
+    rememberTarget: func(target, selection) begin
+        self.target := target;
+        self.capturedText := if IsString(target.text) then Clone(target.text) else "";
+        self.caret := GetCaretInfo();
+        self.caretBox := GetCaretBox();
+        self.selection := selection;
+    end,
+
+    settleTarget: func() begin
+        // Notes briefly exposes its enclosing editor before assigning its paragraph.
+        local current := GetKeyView();
+        if not self.target or not current or current = self.target or
+                self.target.text <> nil or not IsString(current.text) or
+                self.selection or GetView('viewFrontMostApp) <> self.targetApp then return nil;
+        local ancestor := current:Parent();
+        while ancestor and ancestor <> self.target do ancestor := ancestor:Parent();
+        if not ancestor then return nil;
+        local box := GetCaretBox();
+        local old := self.caretBox;
+        if box and ((old and old.left = box.left and old.top = box.top) or
+                (not old and self.settling)) then
+            :rememberTarget(current, nil);
+    end,
+
+    commit: func(selected) begin
+        local target := self.target;
+        local current := GetKeyView();
+        local currentText := if target and IsString(target.text) then target.text else "";
+        local problem := if not target then "请先点文字栏"
+            else if not target.viewCObject then "文字栏已关闭"
+            else if current and current <> target then "文字栏已切换"
+            else if not current and GetView('viewFrontMostApp) <> self.targetApp then "应用已切换"
+            else if not StrEqual(currentText, self.capturedText) then "文字内容已变化"
+            else if not self.selection and (not self.caret or not self.caret.info) then "请先设置光标"
+            else nil;
+        if problem then begin
+            self.notice := problem;
+            :refresh();
+            return nil;
+        end;
+        if self.selection then
+            target:SetHilite(self.selection[1], self.selection[2], true)
+        else SetCaretInfo(target, self.caret.info);
+        self.owner:ensureChineseFont(target);
+        PostKeyString(target, EnsureInternal(selected));
+        :clearInk();
+        return true;
+    end,
+
+    choose: func(index) begin
+        if index >= Length(self.matches) then return nil;
+        local selected := self.chosenText & Chr(self.matches[index]);
+        if Length(self.awaitingBoxes) <= 1 then return :commit(selected);
+        self.chosenText := selected;
+        self.awaitingBoxes := [self.awaitingBoxes[1]];
+        :nextBox();
+    end,
+
+    nextBox: func() begin
+        local box := self.awaitingBoxes[0];
+        self.matches := :recognize(self.strokes[box]);
+        self.notice := if Length(self.matches) > 0 then
+            (if box = 0 then "选择左框候选" else "选择右框候选")
+            else (if box = 0 then "左框没有候选" else "右框没有候选");
+        if StrLen(self.chosenText) > 0 then
+            self.notice := self.notice & "   已选 " & self.chosenText;
+        :refresh();
+    end,
+
+    startRecognition: func() begin
+        :settleTarget();
+        self.awaitingBoxes := [];
+        self.chosenText := "";
+        for i := 0 to 1 do
+            if Length(self.strokes[i]) > 0 then AddArraySlot(self.awaitingBoxes, i);
+        if Length(self.awaitingBoxes) > 0 then :nextBox();
+    end,
+
+    refresh: func() begin
+        local line := self.notice;
+        if StrEqual(line, "") then begin
+            local left := Length(self.strokes[0]);
+            local right := Length(self.strokes[1]);
+            line := if left + right > 0 then
+                "左框 " & NumberStr(left) & " 笔    右框 " & NumberStr(right) & " 笔"
+            else "从左到右写一到两个字";
+        end;
+        if self.status then SetValue(self.status, 'text, line);
+        local candidates := "";
+        foreach match in self.matches do candidates := candidates & "   " & Chr(match);
+        if self.candidateLine then SetValue(self.candidateLine, 'text, candidates);
+    end,
+
+    clearInk: func() begin
+        self.strokes := [[], []];
+        self.strokeOrder := [];
+        :updateInk();
+    end,
+
+    updateInk: func() begin
+        self.strokeRevision := self.strokeRevision + 1;
+        self.matches := [];
+        self.notice := "";
+        self.chosenText := "";
+        self.awaitingBoxes := [];
+        foreach inkView in self.inkViews do if inkView then inkView:Dirty();
+        :refresh();
+        if Length(self.strokeOrder) > 0 then
+            AddDelayedCall(func(pad, revision) begin
+                if pad.viewCObject and revision = pad.strokeRevision then pad:startRecognition();
+            end, [self, self.strokeRevision], 500);
+    end,
+
+    direction: func(dx, dy) begin
+        if Abs(dx) > 2*Abs(dy) or dy = 0 then return if dx >= 0 then 0 else 4;
+        if Abs(dy) > 2*Abs(dx) then return if dy > 0 then 2 else 6;
+        if dy > 0 then return if dx >= 0 then 1 else 3;
+        return if dx >= 0 then 7 else 5;
+    end,
+
+    describe: func(strokes) begin
+        local left := 2048;
+        local top := 2048;
+        local right := -2048;
+        local bottom := -2048;
+        local boxes := [];
+        foreach path in strokes do begin
+            local box := {left: 2048, top: 2048, right: -2048, bottom: -2048};
+            for i := 0 to Length(path)-2 by 2 do begin
+                local x := path[i];
+                local y := path[i+1];
+                box.left := Min(box.left, x);
+                box.right := Max(box.right, x);
+                box.top := Min(box.top, y);
+                box.bottom := Max(box.bottom, y);
+            end;
+            left := Min(left, box.left);
+            top := Min(top, box.top);
+            right := Max(right, box.right);
+            bottom := Max(bottom, box.bottom);
+            AddArraySlot(boxes, box);
+        end;
+        local width := right-left;
+        local height := bottom-top;
+        local scale := Max(1, Max(width, height));
+        local features := [];
+        for index := 0 to Length(strokes)-1 do begin
+            local path := strokes[index];
+            local box := boxes[index];
+            local total := 0;
+            local travel := [0];
+            local endIndex := Length(path)-2;
+            for i := 2 to endIndex by 2 do begin
+                total := total + Max(Abs(path[i]-path[i-2]), Abs(path[i+1]-path[i-1]));
+                AddArraySlot(travel, total);
+            end;
+            local first := 0;
+            while 3*travel[first] < total do first := first+1;
+            local last := Length(travel)-1;
+            while 3*travel[last] > 2*total do last := last-1;
+            first := first*2;
+            last := last*2;
+            local length := if 24*total < scale then 0 else
+                if 5*total < scale then 1 else if 2*total < scale then 2 else 3;
+            local code := if length = 0 then 0 else
+                64*length + :direction(path[first]-path[0], path[first+1]-path[1]) +
+                8*:direction(path[endIndex]-path[last], path[endIndex+1]-path[last+1]);
+            local x := Min(3, (2*(box.left+box.right-2*left+scale-width)) div scale);
+            local y := Min(3, (2*(box.top+box.bottom-2*top+scale-height)) div scale);
+            AddArraySlot(features, [code, x, y]);
+        end;
+        return features;
+    end,
+
+    dictionaryOffset: func(data, bucket) begin
+        local index := 8+4*bucket;
+        return ExtractByte(data, index)*16777216 + ExtractByte(data, index+1)*65536 +
+            ExtractByte(data, index+2)*256 + ExtractByte(data, index+3);
+    end,
+
+    difference: func(a, b) begin
+        local delta := Abs(a-b);
+        return Min(delta, 8-delta);
+    end,
+
+    keepShapeCandidate: func(ranks, capacity, score, key) begin
+        local index := Length(ranks);
+        while index > 0 and (score < ranks[index-1][0] or
+                (score = ranks[index-1][0] and key < ranks[index-1][1])) do
+            index := index-1;
+        if index < capacity then begin
+            ArrayInsert(ranks, [score, key], index);
+            if Length(ranks) > capacity then SetLength(ranks, capacity);
+        end;
+    end,
+
+    containsCandidate: func(matches, candidate) begin
+        foreach existing in matches do if existing = candidate then return true;
+        return nil;
+    end,
+
+    mergeCandidates: func(original, alternatives) begin
+        local combined := [];
+        for i := 0 to Min(3, Length(original))-1 do AddArraySlot(combined, original[i]);
+        foreach candidate in alternatives do
+            if Length(combined) < 5 and not :containsCandidate(combined, candidate) then
+                AddArraySlot(combined, candidate);
+        for i := 3 to Length(original)-1 do
+            if Length(combined) < 5 and not :containsCandidate(combined, original[i]) then
+                AddArraySlot(combined, original[i]);
+        return combined;
+    end,
+    recognize: func(strokes) return self.repair:recognizeEdit(self, strokes),
+
+    stepChildren: [
+        {
+            _proto: protoTextButton,
+            viewBounds: {left: 7, top: 5, right: 296, bottom: 32},
+            viewFont: {family: 'beijing, face: 0, size: 14},
+            viewJustify: vjLeftH + vjCenterV,
+            text: "",
+            ViewSetupDoneScript: func() begin self:Parent().candidateLine := self; end,
+            ViewClickScript: func(unit) begin
+                local pad := self:Parent();
+                local x := GetPoint(firstX, unit) - self:GlobalBox().left;
+                local gap := StrFontWidth("   ", self.viewFont);
+                local edge := 2;
+                for i := 0 to Length(pad.matches)-1 do begin
+                    edge := edge + gap + StrFontWidth("" & Chr(pad.matches[i]), self.viewFont);
+                    if x < edge + gap div 2 then begin
+                        pad.candidateIndex := i;
+                        self:TrackButton(unit);
+                        break;
+                    end;
+                end;
+                return true;
+            end,
+            buttonClickScript: func() begin
+                local pad := self:Parent();
+                pad:choose(pad.candidateIndex);
+            end,
+        },
+        {
+            _proto: protoStaticText,
+            viewBounds: {left: 7, top: 37, right: 296, bottom: 57},
+            viewFont: ubxHandwritingFont,
+            text: "从左到右写一到两个字",
+            ViewSetupDoneScript: func() begin self:Parent().status := self; end,
+        },
+        {_proto: ubxHandwritingInk, position: 0,
+            viewBounds: {left: 7, top: 59, right: 103, bottom: 155}},
+        {_proto: ubxHandwritingInk, position: 1,
+            viewBounds: {left: 111, top: 59, right: 207, bottom: 155}},
+        {
+            _proto: protoTextButton,
+            viewBounds: {left: 217, top: 59, right: 296, bottom: 86},
+            viewFont: ubxHandwritingFont,
+            text: "撤销",
+            buttonClickScript: func() begin
+                local pad := self:Parent();
+                local count := Length(pad.strokeOrder);
+                if count > 0 then begin
+                    local strokes := pad.strokes[pad.strokeOrder[count-1]];
+                    SetLength(pad.strokeOrder, count-1);
+                    SetLength(strokes, Length(strokes)-1);
+                    pad:updateInk();
+                end;
+            end,
+        },
+        {
+            _proto: protoTextButton,
+            viewBounds: {left: 217, top: 93, right: 296, bottom: 120},
+            viewFont: ubxHandwritingFont,
+            text: "清空",
+            buttonClickScript: func() self:Parent():clearInk(),
+        },
+        {
+            _proto: protoTextButton,
+            viewBounds: {left: 217, top: 128, right: 296, bottom: 155},
+            viewFont: ubxHandwritingFont,
+            text: "拼音",
+            buttonClickScript: func() begin self:Parent():Close(); end,
+        },
+    ],
+});

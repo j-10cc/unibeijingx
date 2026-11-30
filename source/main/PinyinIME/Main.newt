@@ -19,7 +19,8 @@
         local current := GetGlobalVar('|ubxPanel:UBX|);
         if current then begin
             if current.viewCObject then begin
-                current:MoveBehind(nil);
+                local pad := current.activeHandwritingPad;
+                if pad and pad.viewCObject then pad:MoveBehind(nil) else current:MoveBehind(nil);
                 return current;
             end;
             UnDefGlobalVar('|ubxPanel:UBX|);
@@ -82,6 +83,7 @@
             return true;
         end,
         ViewQuitScript: func() begin
+            :closeHandwriting();
             if GetGlobalVar('|ubxPanel:UBX|) = self then begin
                 self:SetupIdle(0);
                 UnDefGlobalVar('|ubxPanel:UBX|);
@@ -94,6 +96,8 @@
         candidatePage: 0,
         englishMode: nil,
         imeDict: pinyinData,
+        handwritingPad: ubxHandwritingPhrasePad,
+        activeHandwritingPad: nil,
         statusLine: nil,
         modeButton: nil,
         candidateButton: nil,
@@ -107,6 +111,7 @@
         pendingActivate: nil,
 
         ViewIdleScript: func() begin
+            if self.activeHandwritingPad and self.activeHandwritingPad.viewCObject then return 400;
             local stage := "key";
             try begin
                 local target := GetKeyView();
@@ -128,6 +133,33 @@
                     SetValue(self.statusLine, 'text, "输入错误 " & stage);
             end;
             return 400;
+        end,
+
+        openHandwriting: func() begin
+            if self.activeHandwritingPad and self.activeHandwritingPad.viewCObject then return true;
+            local pad := BuildContext(Clone(self.handwritingPad));
+            pad.owner := self;
+            if not pad:bindTarget(true) then pad.notice := "请先点文字栏";
+            self.activeHandwritingPad := pad;
+            self:Hide();
+            pad:Open();
+            pad:refresh();
+            AddDelayedCall(func(view) begin
+                if view.viewCObject then begin
+                    view:settleTarget();
+                    view.settling := nil;
+                end;
+            end, [pad], 180);
+            return true;
+        end,
+
+        closeHandwriting: func() begin
+            local pad := self.activeHandwritingPad;
+            self.activeHandwritingPad := nil;
+            if pad and pad.viewCObject then begin
+                pad.owner := nil;
+                pad:Close();
+            end;
         end,
 
         slice: func(value, start, length) begin
@@ -457,6 +489,13 @@
         stepChildren: [
             {
                 _proto: protoTextButton,
+                viewBounds: {left: 174, top: 4, right: 222, bottom: 30},
+                viewFont: {family: 'beijing, face: 0, size: 12},
+                text: "手写",
+                buttonClickScript: func() self:Parent():openHandwriting(),
+            },
+            {
+                _proto: protoTextButton,
                 viewBounds: {left: 4, top: 32, right: 221, bottom: 58},
                 viewFont: {family: 'beijing, face: 0, size: 14},
                 viewJustify: vjLeftH + vjCenterV,
@@ -508,7 +547,7 @@
             },
             {
                 _proto: protoStaticText,
-                viewBounds: {left: 41, top: 6, right: 213, bottom: 27},
+                viewBounds: {left: 41, top: 6, right: 170, bottom: 27},
                 viewFont: {family: 'beijing, face: 0, size: 14},
                 text: "拼音",
                 viewSetupDoneScript: func() begin

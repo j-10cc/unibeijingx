@@ -1,0 +1,962 @@
+// Passive native data graph for the versioned extended exchange container.
+// CSV remains deliberately strict; callers explicitly choose archive actions.
+DefGlobalVar('ubxArchiveProto,{
+ codec:nil,
+ error:func(message) Throw('|evt.ex.msg|,"Extended exchange: "&message),
+ allSoups:["Notes","Names","Calendar","Calendar Notes","Repeat Meetings","Repeat Notes","To Do List"],
+ kind:func(soup) begin
+  if StrEqual(soup,"Notes") then return 'notes;
+  if StrEqual(soup,"Names") then return 'names;
+  if StrEqual(soup,"To Do List") then return 'todos;
+  foreach s in self.allSoups do if StrEqual(s,soup) then return 'dates;
+  self:error("reference outside supported applications");
+ end,
+ locate:func(e) begin
+  // Store names may be string.nohint; archive identities use plain strings.
+  local soup:=EntrySoup(e):GetName();
+  foreach s in self.allSoups do if StrEqual(s,soup) then return s;
+  self:error("reference outside supported applications");
+ end,
+ add:func(e,soup,state) begin
+  foreach i,old in state.originals do if IsSameEntry(old,e) then return i;
+  if Length(state.originals)>=100 then self:error("limit: 100 records including dependencies");
+  local key:=Length(state.originals);AddArraySlot(state.originals,e);if state.versions then AddArraySlot(state.versions,e._modTime);
+  AddArraySlot(state.records,{key:key,kind:self:kind(soup),soup:soup,entry:nil,source:nil});return key;
+ end,
+ // Every recursion has a depth/node/byte budget. Aliases become graph edges,
+ // never store signatures or source-device unique IDs.
+ pictureProto:func(p) begin
+  // OS 2.1 adds this passive clPictureView template when Notes saves a picture.
+  // Unlike protoParagraph/protoPolygon it has no public platform constant.
+  // Match every field, then materialize it; never discard inherited content.
+  if not IsFrame(p) or Length(p)<>4 then return nil;
+  foreach k,v in p do if not SetContains('[viewClass,viewFlags,viewJustify,debug],k) then return nil;
+  return p.viewClass=65612 and p.viewFlags=134217729 and p.viewJustify=6 and p.debug=5605;
+ end,
+ nameRefClass:func(c) SetContains('[|nameRef.people|,|nameRef.phone|,|nameRef.fax|,|nameRef.email|,|nameRef.meetingPlace|],c),
+ // Cities are shared system data, not exchange records. Rebind only an exact
+ // passive snapshot to an existing local city; never create or alter Cities.
+ citySnapshot:func(entry) begin
+  local value:=Clone(entry);foreach k in '[_uniqueID,_modTime,_version] do RemoveSlot(value,k);
+  return value;
+ end,
+ cityMarker:func(alias,state,depth) begin
+  local entry:=nil;local compact:=nil;
+  if IsEntryAlias(alias) then begin
+   entry:=ResolveEntryAlias(alias);
+   if not entry or not StrEqual(EntrySoup(entry):GetName(),"Cities") then self:error("entry.cityAlias: unresolved/non-city alias");
+  end else begin
+   // The OS 2.1 Cities picker persists this compact native alias, not a
+   // storage EntryAlias. Resolve its name and both opaque coordinates.
+   if not IsArray(alias) or ClassOf(alias)<>'Array or Length(alias)<>3 or
+    not IsString(alias[0]) or not IsInteger(alias[1]) or not IsInteger(alias[2]) then
+    self:error("entry.cityAlias: expected native city alias");
+   local cities:=GetCityEntry(alias[0]);
+   if IsArray(cities) then foreach city in cities do if city.longitude=alias[1] and city.latitude=alias[2] then begin
+    if entry then self:error("entry.cityAlias: ambiguous local city");entry:=city;
+   end;
+   if not entry then self:error("entry.cityAlias: unresolved compact city alias");compact:=true;
+  end;
+  state.hasCities:=true;
+  local marker:={class:'|ubx.cityRef/1|,snapshot:self:copy(self:citySnapshot(entry),state,depth+1,true)};
+  if compact then marker.representation:='cityAlias;return marker;
+ end,
+ cityMatch:func(marker) begin
+  self.codec.lossless:frame(marker,'[class,snapshot,representation],"city reference");
+  if marker.representation<>nil and marker.representation<>'cityAlias then self:error("entry.cityAlias: unknown city representation");
+  local value:=marker.snapshot;
+  if not IsFrame(value) or not IsString(value.name) or StrLen(value.name)=0 or StrLen(value.name)>128 or
+   not IsSymbol(value.country) or not IsInteger(value.latitude) or not IsInteger(value.longitude) or not IsInteger(value.gmt) then
+   self:error("entry.cityAlias: invalid city snapshot");
+  foreach k in '[_uniqueID,_modTime,_version] do if HasSlot(value,k) then self:error("entry.cityAlias: source city identity");
+  local found:=nil;local cities:=GetCityEntry(value.name);
+  if IsArray(cities) then foreach entry in cities do
+   if self.codec.recurringTodo:equal(value,self:citySnapshot(entry)) then begin
+    if found then self:error("entry.cityAlias: ambiguous local city");found:=entry;
+   end;
+  if not found then self:error("entry.cityAlias: exact local city unavailable; Cities is read-only");
+  return found;
+ end,
+ cityValue:func(marker) begin
+  local entry:=self:cityMatch(marker);
+  return if marker.representation='cityAlias then [Clone(entry.name),entry.longitude,entry.latitude] else MakeEntryAlias(entry);
+ end,
+ printerSnapshot:func(value) begin
+  if not IsFrame(value) then return nil;
+  local plain:=Clone(value);
+  // The stock worksite chooser adds these display aliases to a catalog
+  // selection. Keep them in the archive; ignore only matching duplicates
+  // when proving that the driver frame came from the local native catalog.
+  if HasSlot(plain,'printerType) then begin
+   if plain.printerType<>plain.type then return nil;RemoveSlot(plain,'printerType);
+  end;
+  if HasSlot(plain,'printerName) then begin
+   if not IsString(plain.printerName) or not IsString(plain.name) or not StrEqual(plain.printerName,plain.name) then return nil;
+   RemoveSlot(plain,'printerName);
+  end;return plain;
+ end,
+ printer:func(value) begin
+  local snapshot:=self:printerSnapshot(value);
+  if not snapshot then self:error("entry.printer: expected native printer selection frame");
+  local current:=GetUserConfig('currentPrinter);
+  if IsFrame(current) and self.codec.recurringTodo:equal(snapshot,self:printerSnapshot(current)) then return true;
+  local catalog:=GetGlobalVar('AvailablePrinters);
+  if IsArray(catalog) then foreach item in catalog do if IsFrame(item) and
+   self.codec.recurringTodo:equal(snapshot,self:printerSnapshot(item)) then return true;
+  self:error("entry.printer: exact native printer configuration unavailable; printer settings are read-only");
+ end,
+ // Newton serializes an exception's live repeatTemplate entry reference as
+ // a cached frame. After cache eviction it is no longer IsSoupEntry. It is
+ // still the documented reference to this series, not an independent meeting.
+ seriesReference:func(owner,target,state) begin
+  local current:=state.current;
+  if not current or not SetContains('[exceptionMeeting,cribNote],owner.viewStationery) or not IsFrame(target) or
+   current.class<>'meeting or not SetContains('[repeatingMeeting,cribNote],current.viewStationery) or
+   target.class<>current.class or target.viewStationery<>current.viewStationery or
+   target._uniqueID<>current._uniqueID then return nil;
+  if not IsArray(current.exceptions) then return nil;
+  local member:=nil;foreach pair in current.exceptions do if IsArray(pair) and Length(pair)=2 and pair[1]=owner then member:=true;
+  if not member then return nil;
+  // Do not reinterpret an unrelated/custom embedded record as a reference.
+  foreach k,v in target do if not HasSlot(current,k) then self:error("exception series reference contains detached fields");
+  return {class:'|ubx.link|,target:self:add(current,self:locate(current),state),representation:'entry};
+ end,
+ implicitNotesProto:func(v,state) begin
+  // Notes does not persist these transient _proto pointers. Canonicalize
+  // the same defaults both before and after cache eviction / cold start.
+  if not state.current then return nil;
+  local object:=nil;
+  foreach list in [state.current.data,state.current.notes,state.current.notesData] do
+   if IsArray(list) then foreach item in list do if item=v then object:=true;
+  if not object then return nil;
+  if v.viewStationery='para and IsString(v.text) then begin
+   local normal:=GetRoot().paperroll:MakeTextNote("x",nil).data[0]._proto;
+   // A native styled paragraph can persist its drawing fields but omit
+   // the transient paragraph prototype (and its default viewFont).
+   // Reapply only the known native paragraph's passive defaults.
+   if v.viewClass=nil or v.viewClass=normal.viewClass then
+    return if normal then normal else protoParagraph;
+   return nil;
+  end;
+  if HasSlot(v,'viewClass) then return nil;
+  if (IsBinary(v.ink) or (IsBinary(v.points) and ClassOf(v.points)='polygonshape)) and v.icon=nil then return protoPolygon;
+  if v.viewStationery='pict and v.icon<>nil then
+   return {viewClass:65612,viewFlags:134217729,viewJustify:6,debug:5605};
+  return nil;
+ end,
+ signatureInkMember:func(v,state) begin
+  local entry:=state.current;
+  if not entry or entry.class<>'owner or not IsFrame(entry.owner) then return nil;
+  local signature:=entry.owner.signature;
+  if IsArray(signature) then begin foreach item in signature do if item=v then return true;end
+  else if IsFrame(signature) and signature=v then return true;
+  return nil;
+ end,
+ copy:func(v,state,depth,exporting) begin
+  state.nodes:=state.nodes+1;
+  if depth>32 or state.nodes>16000 then self:error("nesting/node limit");
+  if IsEntryAlias(v) then begin
+   if not exporting then self:error("raw device alias in imported bundle");
+   local target:=ResolveEntryAlias(v);if not target then self:error("unresolved native alias");
+   return {class:'|ubx.link|,target:self:add(target,self:locate(target),state)};
+  end;
+  if IsFrame(v) and IsSoupEntry(v) then begin
+   if not exporting then self:error("raw device entry in imported bundle");
+   // Dates saves exceptionMeeting.repeatTemplate as the actual series entry.
+   // Preserve that reference form as well as ordinary EntryAliases.
+   return {class:'|ubx.link|,target:self:add(v,self:locate(v),state),representation:'entry};
+  end;
+  if IsFunction(v) then self:error("executable object");
+  if v=nil or v=true or IsInteger(v) or IsSymbol(v) or IsCharacter(v) then return v;
+  if IsFrame(v) then begin
+   if v.class='|ubx.cityRef/1| and exporting then self:error("reserved city marker in native data");
+   if v.class='|ubx.link| then begin
+    if exporting then self:error("reserved link marker in native data");
+    self.codec.lossless:frame(v,'[class,target,representation],"archive link");
+    if not IsInteger(v.target) or v.target<0 or v.target>=Length(state.records) then self:error("dangling package link");
+    if v.representation<>nil and v.representation<>'entry then self:error("unknown native reference representation");
+    return Clone(v);
+   end;
+   local f:={};local parent:=v._proto;
+   if parent=nil and exporting then parent:=self:implicitNotesProto(v,state);
+   if parent<>nil then begin
+    local normal:=GetRoot().paperroll:MakeTextNote("x",nil).data[0]._proto;
+    if not exporting or (parent<>normal and parent<>protoParagraph and parent<>protoPolygon and not self:pictureProto(parent)) then
+     self:error("custom prototype");
+    if self:signatureInkMember(v,state) then begin
+     // The stock signature editor attaches this rendering wrapper to its
+     // durable ink frames, then drops it on persistence/cache eviction. Its
+     // empty points and view defaults are not signature data. Keep every
+     // owned slot below; do not synthesize the wrapper's inherited slots.
+     if parent<>protoPolygon then self:error("custom signature prototype");
+    end else
+     // Notes persists its drawing defaults by canonical materialization.
+     foreach k,item in parent do if not HasSlot(v,k) then f.(k):=self:copy(item,state,depth+1,exporting);
+   end;
+   foreach k,item in v do begin
+    if k='_parent then self:error("parent pointer");
+    if k='|onlineSync:UBX| then begin
+     if not exporting then self:error("reserved online ownership metadata");self.codec.lossless:storedSourceMarker(item);
+    end else if k='_proto then begin
+     if not exporting then self:error("custom prototype");
+    end else begin
+     local key:=Downcase(k&"");
+     if StrLen(key)>=6 and StrEqual(SubStr(key,StrLen(key)-6,6),"script") then self:error("executable view callback");
+     if k='_fakeID and v._alias then nil
+     else begin
+      local link:=if exporting and k='repeatTemplate then self:seriesReference(v,item,state) else nil;
+      if exporting and depth=0 and k='cityAlias and v.class='worksite and item<>nil then
+       f.(k):=self:cityMarker(item,state,depth+1)
+      else f.(k):=if link then link else self:copy(item,state,depth+1,exporting);
+     end;
+    end;
+   end;
+   if f.viewStationery<>nil and not SetContains('[paperroll,list,checklist,para,pict,poly,ink,meeting,repeatingMeeting,exceptionMeeting,cribNote],f.viewStationery) then
+    self:error("unsupported stationery");
+   if f.styles<>nil then self:styles(f.styles,f.text);
+   if f.viewBounds<>nil then self.codec.lossless:rect(f.viewBounds,"archive bounds");
+   return f;
+  end;
+  if IsArray(v) then begin
+   if Length(v)>4096 then self:error("array limit");
+   if ClassOf(v)<>nil and ClassOf(v)<>'array and ClassOf(v)<>'styles and not self:nameRefClass(ClassOf(v)) then self:error("unsupported typed array");
+   local a:=Clone(v);foreach i,item in v do a[i]:=self:copy(item,state,depth+1,exporting);return a;
+  end;
+  if IsBinary(v) then begin
+   state.bytes:=state.bytes+Length(v);
+   if state.bytes>196608 then self:error("limit: 192 KiB native content");
+   if IsString(v) then begin
+    if self:stringData(v) then self:inkEditor();return Clone(v);
+   end;
+   if not SetContains('[ink,ink2,inkWord,picture,bitmap,bits,pixels,mask,bounds,rect,roundRect,oval,polygon,polygonshape,region,real,binary],ClassOf(v)) then
+    self:error("unsupported binary class "&ClassOf(v));
+   if ClassOf(v)='polygonshape then self:polygonPoints(v,"polygon points");
+   if ClassOf(v)='inkWord then self:inkEditor();
+   if SetContains('[ink,ink2,inkWord],ClassOf(v)) and not InkConvert(v,'ink2) then self:error("invalid ink payload");
+   return Clone(v);
+  end;
+  self:error("unsupported native value");
+ end,
+ inkEditor:func() begin
+  local font:=GetGlobalVar('|ubxFontPart:UBX|);
+  if font and (not IsInteger(font.contentStyleRevision) or font.contentStyleRevision<4) then
+   self:error("ink text requires the matching UniBeijingX Font (contentStyleRevision >= 4)");
+ end,
+ stringData:func(v) begin
+  // OS 2.1 rich strings: UTF-16 prefix, 4-byte aligned ink-word records
+  // (16-bit size plus payload), then (logicalLength << 4) | 1. Validate
+  // all offsets before asking the native decoder to inspect an ink payload.
+  local size:=Length(v);if size<2 or size mod 2<>0 then self:error("invalid string bytes");
+  local plain:=self.codec:word(v,size-2)=0;local terminator:=size-2;
+  if not plain then begin
+   if size<8 then self:error("truncated rich string");
+   local footer:=self.codec:word(v,size-4)*65536+self.codec:word(v,size-2);
+   if footer mod 16<>1 then self:error("unsupported rich string footer");
+   terminator:=(footer div 16)*2;
+   if terminator+2>size-4 or self.codec:word(v,terminator)<>0 then self:error("invalid rich text length/terminator");
+  end;
+  if terminator div 2>32768 then self:error("string limit");
+  local words:=0;
+  for p:=0 to terminator-2 by 2 do begin
+   local c:=self.codec:word(v,p);if c=63232 then words:=words+1;
+  end;
+  if plain then begin if words>0 then self:error("ink placeholder without rich payload");return nil;end;
+  if words=0 then self:error("rich string without ink");
+  local offset:=terminator+2;
+  while offset mod 4<>0 do begin if ExtractByte(v,offset)<>0 then self:error("invalid rich string padding");offset:=offset+1;end;
+  for i:=1 to words do begin
+   if offset+2>size-4 then self:error("truncated rich ink length");
+   local n:=self.codec:word(v,offset);offset:=offset+2;
+   if n=0 or offset+n>size-4 then self:error("truncated rich ink payload");
+   offset:=offset+n;
+   while offset mod 4<>0 do begin
+    if offset>=size-4 or ExtractByte(v,offset)<>0 then self:error("invalid rich ink padding");
+    offset:=offset+1;
+   end;
+  end;
+  if offset<>size-4 then self:error("rich string trailing bytes");
+  local decoded:=nil;
+  try decoded:=DecodeRichString(v,12291) onexception |evt.ex| do self:error("invalid rich string");
+  if not self:sameBytes(MakeRichString(decoded.text,decoded.styles),v) then self:error("noncanonical rich string");
+  return true;
+ end,
+ paragraphInk:func(text,styles) begin
+  if not IsString(text) then self:error("paragraph needs text");
+  if self:stringData(text) then begin
+   if styles<>nil and (not IsArray(styles) or Length(styles)>0) then self:error("rich string has competing styles");
+   return self:stringData(text);
+  end;
+  local offset:=0;
+  if styles<>nil then begin
+   if not IsArray(styles) or Length(styles) mod 2<>0 then self:error("invalid paragraph styles");
+   for i:=0 to Length(styles)-1 by 2 do begin
+    local n:=styles[i];local f:=styles[i+1];
+    if not IsInteger(n) or n<0 or offset+n>StrLen(text) then self:error("invalid paragraph run length");
+    local ink:=IsBinary(f) and ClassOf(f)='inkWord;
+    if ink and (n<>1 or Ord(text[offset])<>63233 or not InkConvert(f,'ink2)) then self:error("inkWord without paragraph placeholder");
+    for p:=offset to offset+n-1 do if Ord(text[p])=63232 or (Ord(text[p])=63233 and not ink) then self:error("paragraph ink placeholder without inkWord");
+    offset:=offset+n;
+   end;
+  end;
+  for p:=offset to StrLen(text)-1 do if SetContains('[63232,63233],Ord(text[p])) then self:error("orphan paragraph ink placeholder");
+ end,
+ styles:func(styles,text) begin
+  self:paragraphInk(text,styles);
+  if not IsArray(styles) or Length(styles) mod 2<>0 or not IsString(text) then self:error("invalid rich text styles");
+  if Length(styles)=0 then return nil;
+  local count:=0;
+  for i:=0 to Length(styles)-1 by 2 do begin
+   if not IsInteger(styles[i]) or styles[i]<0 then self:error("invalid style run length");
+   count:=count+styles[i];
+   local font:=styles[i+1];
+   if not IsInteger(font) and not IsFrame(font) and not (IsBinary(font) and ClassOf(font)='inkWord) then self:error("invalid style object");
+   if IsInteger(font) and font<0 then self:error("invalid packed font");
+   if IsFrame(font) and not (IsSymbol(font.family) and IsInteger(font.size) and font.size>0 and font.size<=255 and IsInteger(font.face) and font.face>=0 and font.face<=255) then self:error("invalid font descriptor");
+  end;
+  if count<>StrLen(text) then self:error("style run length mismatch");
+ end,
+ todoStyles:func(styles,text) begin
+  self:paragraphInk(text,styles);
+  if styles=nil then return nil;
+  if not IsArray(styles) or Length(styles) mod 2<>0 or not IsString(text) then self:error("To Do.styles: invalid style runs");
+  local count:=0;
+  for i:=0 to Length(styles)-1 by 2 do begin
+   local n:=styles[i];local font:=styles[i+1];
+   if not IsInteger(n) or n<0 then self:error("To Do.styles: invalid run length");count:=count+n;
+   if font=nil then self:error("To Do.styles: missing font or ink style");
+   if IsBinary(font) and ClassOf(font)='inkWord then begin
+    if n<>1 or not InkConvert(font,'ink2) then self:error("To Do.styles: invalid inkWord run");
+   end else self.codec.lossless:font(font,12291,"To Do.styles["&(i+1)&"]");
+  end;
+  if Length(styles)>0 and count<>StrLen(text) then self:error("To Do.styles: run length mismatch");
+ end,
+ polygonPoints:func(b,path) begin
+  if not IsBinary(b) or ClassOf(b)<>'polygonshape then self:error(path&": expected polygonshape");
+  if self:sameBytes(b,protoPolygon.points) then return nil;
+  if Length(b)<4 or Length(b) mod 2<>0 then self:error(path&": truncated point stream");
+  local type:=self.codec:word(b,0);local n:=self.codec:word(b,2);
+  // Apple NPR 2.0, Drawing and Graphics 10-44/45: closed/open polygons,
+  // plus the documented Notes rectangle. Never call a drawing primitive on
+  // unknown raw data; the stream is a bounded count of signed 16-bit pairs.
+  if not SetContains('[4,5,11],type) or n<2 or n>4096 or Length(b)<>4+n*4 then self:error(path&": unsupported type or invalid point count/length");
+  local closed:=self.codec:word(b,4)=self.codec:word(b,Length(b)-4) and self.codec:word(b,6)=self.codec:word(b,Length(b)-2);
+  if (type=4 and (not closed or n<4)) or (type=5 and closed) or (type=11 and (not closed or n<>5)) then self:error(path&": invalid open/closed polygon");
+  if type=11 then begin
+   for i:=0 to 3 do begin
+    local a:=4+i*4;local z:=a+4;
+    if (self.codec:word(b,a)=self.codec:word(b,z))=(self.codec:word(b,a+2)=self.codec:word(b,z+2)) then self:error(path&": rectangle edge must be axis aligned");
+   end;
+   if self.codec:word(b,4)=self.codec:word(b,12) or self.codec:word(b,6)=self.codec:word(b,14) then self:error(path&": degenerate rectangle");
+  end;return true;
+ end,
+ // Application-domain validation is shared by export/import, before folders
+ // or identities are allocated. Unknown passive extension fields remain data.
+ typed:func(e,keys,type,path) begin
+  foreach k in keys do if e.(k)<>nil then begin
+   local v:=e.(k);local ok:=if type='string then IsString(v) else if type='int then IsInteger(v) else if type='array then IsArray(v) else if type='symbol then IsSymbol(v) else IsFrame(v);
+   if not ok then self:error(path&"."&k&": expected "&type);
+  end;
+ end,
+ bounds:func(r,path) begin
+  if not IsFrame(r) then self:error(path&": expected rectangle");
+  foreach k in '[left,top,right,bottom] do if not IsInteger(r.(k)) or r.(k)<-32768 or r.(k)>32767 then self:error(path&"."&k&": invalid coordinate");
+  if r.right<r.left or r.bottom<r.top then self:error(path&": inverted rectangle");
+ end,
+ // Same expanded typed tree as desktop archive.py: frame keys and array /
+ // binary classes count too. Never rely on NSOF precedent compression to fit.
+ xlong:func(n) if n<255 then 1 else 5,
+ sameBytes:func(a,b) begin
+  if Length(a)<>Length(b) then return nil;
+  for i:=0 to Length(a)-1 do if ExtractByte(a,i)<>ExtractByte(b,i) then return nil;
+  return true;
+ end,
+ wireValue:func(v,s,depth) begin
+  s.nodes:=s.nodes+1;
+  if depth>32 or s.nodes>(if s.nodesMax then s.nodesMax else 16000) then self:error("wire nesting/node limit");
+  if v=nil then s.nsof:=s.nsof+1
+  else if v=true then s.nsof:=s.nsof+2
+  else if IsInteger(v) then s.nsof:=s.nsof+(if v>=0 and v<64 then 2 else 6)
+  else if IsCharacter(v) then s.nsof:=s.nsof+3
+  else if IsSymbol(v) then begin
+   local name:=v&"";local n:=StrLen(name);
+   if n=0 or n>255 then self:error("wire symbol limit");
+   for i:=0 to n-1 do if Ord(name[i])=0 or Ord(name[i])>255 then self:error("wire symbol is not byte-oriented");
+   s.nsof:=s.nsof+1+self:xlong(n)+n;
+  end else if IsString(v) and ClassOf(v)='string then begin
+   s.nsof:=s.nsof+1+self:xlong(Length(v))+Length(v);
+   if self:stringData(v) then begin
+    // The typed manifest preserves its ink tail as binary/string; the NSOF
+    // encoder still emits tag 8 for native host UTF-16 conversion.
+    self:wireAsset(v,s);s.nodes:=s.nodes+1;
+    if depth+1>32 or s.nodes>(if s.nodesMax then s.nodesMax else 16000) then self:error("wire nesting/node limit");
+   end;
+  end
+  else if IsFrame(v) then begin
+   if Length(v)>256 then self:error("wire frame slot limit");
+   s.nsof:=s.nsof+1+self:xlong(Length(v));
+   foreach k,item in v do begin
+    local key:=Downcase(k&"");
+    if k='_proto or k='_parent or (StrLen(key)>=6 and StrEqual(SubStr(key,StrLen(key)-6,6),"script")) then self:error("wire executable/prototype slot");
+    self:wireValue(k,s,depth+1);self:wireValue(item,s,depth+1);
+   end;
+  end else if IsArray(v) then begin
+   if Length(v)>4096 then self:error("wire array limit");
+   if SetContains('[codeblock,function,_function,nativefunction,alias,weakarray],ClassOf(v)) then self:error("wire unsafe native class");
+   s.nsof:=s.nsof+1+self:xlong(Length(v));
+   self:wireValue(if ClassOf(v) then ClassOf(v) else 'array,s,depth+1);
+   foreach item in v do self:wireValue(item,s,depth+1);
+  end else if IsBinary(v) then begin
+   self:wireAsset(v,s);
+   s.nsof:=s.nsof+1+self:xlong(Length(v))+Length(v);self:wireValue(ClassOf(v),s,depth+1);
+  end else self:error("wire unsupported native value");
+  if s.nsof>(if s.bytesMax then s.bytesMax else 262144) then self:error("wire expanded NSOF byte limit");
+ end,
+ wireAsset:func(v,s) begin
+  local known:=nil;foreach old in s.assets do if self:sameBytes(old,v) then begin known:=true;break;end;
+  if not known then begin AddArraySlot(s.assets,v);if Length(s.assets)>256 then self:error("wire attachment limit");end;
+ end,
+ wireBudget:func(bundle) begin
+  local s:={nodes:0,nsof:1,assets:[]};
+  if bundle.format='|ubx.snapshot/1| then begin s.nodesMax:=64000;s.bytesMax:=1048576;end;
+  self:wireValue(bundle,s,0);return s;
+ end,
+ bitmap:func(icon,path) begin
+  // Native monochrome bitmap: 4-byte base address, rowBytes, reserved, 4 shorts
+  // of bounds, then rows at offset 16. Never call ShapeBounds on raw input.
+  if not IsFrame(icon) or not IsBinary(icon.bits) or IsString(icon.bits) or ClassOf(icon.bits)<>'bits then self:error(path&": unsupported bitmap representation");
+  self:bounds(icon.bounds,path&".bounds");local b:=icon.bits;
+  if Length(b)<16 then self:error(path&".bits: truncated bitmap header");
+  local row:=self.codec:word(b,4);local top:=self.codec:word(b,8);local left:=self.codec:word(b,10);
+  local bottom:=self.codec:word(b,12);local right:=self.codec:word(b,14);
+  // Signed origin is allowed; native bitmap extents must agree with the view.
+  if top>=32768 then top:=top-65536;if left>=32768 then left:=left-65536;
+  if bottom>=32768 then bottom:=bottom-65536;if right>=32768 then right:=right-65536;
+  if self.codec:word(b,0)<>0 or self.codec:word(b,2)<>0 or row<=0 or row>=32768 or
+   right<=left or bottom<=top or right-left<>icon.bounds.right-icon.bounds.left or bottom-top<>icon.bounds.bottom-icon.bounds.top or
+   row<(right-left+7) div 8 or row>196608 div (bottom-top) or Length(b)<>16+row*(bottom-top) then self:error(path&".bits: invalid bitmap dimensions/rowBytes/length");
+  if icon.mask<>nil then begin
+   if not IsBinary(icon.mask) or IsString(icon.mask) or Length(icon.mask)<>Length(b) then self:error(path&".mask: invalid mask");
+   self:bitmap({bits:SetClass(Clone(icon.mask),'bits),bounds:icon.bounds},path&".mask");
+  end;
+ end,
+ objects:func(items,path) begin
+  if items=nil then return nil;
+  if not IsArray(items) then self:error(path&": expected content array");
+  foreach i,p in items do begin
+   local at:=path&"["&i&"]";
+   if not IsFrame(p) then self:error(at&": expected native object");
+   if p.viewBounds<>nil then self:bounds(p.viewBounds,at&".viewBounds");
+   self:typed(p,'[viewClass,viewFlags,viewFormat,viewJustify,viewTransferMode,textFlags,debug],'int,at);
+   if p.icon<>nil then self:bitmap(p.icon,at&".icon");
+   if p.viewStationery='para then begin
+    if p.viewClass<>nil and p.viewClass<>protoParagraph.viewClass then self:error(at&".viewClass: expected paragraph");
+    if not IsString(p.text) then self:error(at&".text: expected string");
+    self:paragraphInk(p.text,p.styles);if p.styles<>nil then self:styles(p.styles,p.text);
+    if p.viewFont<>nil then self:styles([0,p.viewFont],"");
+    if p.tabs<>nil then begin
+     if not IsArray(p.tabs) then self:error(at&".tabs: expected array");
+     foreach tab in p.tabs do if not IsInteger(tab) or tab<0 or tab>32767 then self:error(at&".tabs: invalid stop");
+    end;
+   end else if p.viewStationery='pict then begin
+    if p.viewClass<>nil and p.viewClass<>65612 then self:error(at&".viewClass: expected picture");
+    if p.icon=nil then self:error(at&".icon: missing bitmap");self:bitmap(p.icon,at&".icon");
+   end else if IsBinary(p.ink) and SetContains('[ink,ink2,inkWord],ClassOf(p.ink)) then begin
+    if p.viewClass<>nil and p.viewClass<>protoPolygon.viewClass then self:error(at&".viewClass: expected ink");
+    if p.icon<>nil then self:bitmap(p.icon,at&".icon");
+    if p.points<>nil and self:polygonPoints(p.points,at&".points") then self:error(at&": mixed ink and nonempty polygon");
+   end else if IsBinary(p.points) then begin
+    if p.viewClass<>nil and p.viewClass<>protoPolygon.viewClass then self:error(at&".viewClass: expected polygon");
+    if not self:polygonPoints(p.points,at&".points") then self:error(at&".points: empty polygon without ink");
+   end else self:error(at&": unsupported content object");
+  end;
+ end,
+ personal:func(v,path) begin
+  if not IsFrame(v) then self:error(path&": expected personal name");
+  self:typed(v,'[first,last,honorific,company,title,firstReading,lastReading],'string,path);
+  if v.class<>nil and v.class<>'person then self:error(path&".class: expected person");
+ end,
+ signature:func(value,path) begin
+  // OS 2.1 groups a signature into an array of ink frames; the older
+  // documented representation is one ink frame. Neither is text/picture data.
+  local items:=if IsArray(value) then value else [value];
+  foreach i,p in items do if not IsFrame(p) or not IsBinary(p.ink) or
+   not SetContains('[ink,ink2,inkWord],ClassOf(p.ink)) or p.text<>nil or p.icon<>nil or
+   (p.viewStationery<>nil and not SetContains('[poly,ink],p.viewStationery)) then
+   self:error(path&"["&i&"]: expected native signature ink frame");
+  self:objects(items,path);
+ end,
+ dateFields:func(e,path) begin
+  self:objects(e.notesData,path&".notesData");self:objects(e.notes,path&".notes");
+  if e.viewBounds<>nil then self:bounds(e.viewBounds,path&".viewBounds");
+  self:typed(e,'[mtgText],'string,path);
+  self:typed(e,'[mtgStartDate,mtgDuration,mtgAlarm,repeatType,mtgInfo,mtgStopDate,version,originDate],'int,path);
+  self:typed(e,'[exceptions,instanceNotesData,mtgInvitees],'array,path);
+  if e.mtgIconType<>nil and not IsInteger(e.mtgIconType) and
+   not SetContains('[meeting,weeklyMeeting,event,multiDayEvent,annualEvent],e.mtgIconType) then
+   self:error(path&".mtgIconType: unsupported native icon");
+ end,
+ dateIcon:func(e,context,path) begin
+  if e.mtgIconType=nil or IsInteger(e.mtgIconType) then return nil;
+  local icon:=e.mtgIconType;local event:=context.viewStationery='cribNote;
+  if (icon='meeting and event) or (icon='weeklyMeeting and (event or context.repeatType<>0)) or
+   (icon='event and not event) or (icon='multiDayEvent and (not event or context.repeatType<>0 or context.mtgInfo<>4095)) or
+   (icon='annualEvent and (not event or context.repeatType<>3)) then self:error(path&".mtgIconType: incompatible meeting/event type");
+ end,
+ semantic:func(e,kind,soup) begin
+  if kind='notes then begin
+   if e.class='paperroll then self:objects(e.data,"entry.data");
+   if IsArray(e.topics) then foreach i,t in e.topics do begin
+    if not IsFrame(t) then self:error("entry.topics["&i&"]: expected topic");
+    if t.styles<>nil then self:styles(t.styles,t.text);if t.viewBounds then self:bounds(t.viewBounds,"entry.topics["&i&"].viewBounds");
+   end;
+  end else if kind='names then begin
+   if e.name<>nil then self:personal(e.name,"entry.name");
+   self:typed(e,'[company,group,place,title,address,address2,city,region,postal_code,country,email,emailPassword,companyReading,section,areacode,dialingPrefix,connectionPhone,connectionNetwork,sorton],'string,"entry");
+   if e.printer<>nil then begin
+    if e.class='worksite or IsFrame(e.printer) then self:printer(e.printer)
+    else if not IsString(e.printer) then self:error("entry.printer: expected native printer frame/string");
+   end;
+   if e.printers<>nil then self:error("entry.printers: stock chooser persists printer, not printers; unverified representation");
+   self:typed(e,'[countrySymbol],'symbol,"entry");
+   self:typed(e,'[custom1,custom2,custom3,custom4,custom5,custom6,custom7,custom8,custom9,custom10],'string,"entry");
+   // Use the same bounded byte classifier as copy/preflight. The native
+   // IsRichString call on this property can fail for a stock name-class key.
+   if IsString(e.sorton) and self:stringData(e.sorton) then self:error("entry.sorton: rich sorting key");
+   self:typed(e,'[cardType],'int,"entry");
+   if e.cardType<>nil and (e.cardType<0 or e.cardType>6) then self:error("entry.cardType: unknown native layout");
+   foreach field in '[bday,anniversary] do if e.(field)<>nil and not IsInteger(e.(field)) and not IsString(e.(field)) then
+    self:error("entry."&field&": expected native date/string");
+   self:typed(e,'[phones,emailAddrs,URLs,pagers,addresses,names,companies,members,mailAccess],'array,"entry");
+   if e.companies<>nil then foreach i,n in e.companies do begin
+    local path:="entry.companies["&i&"]";if not IsFrame(n) then self:error(path&": expected frame");
+    self:typed(n,'[company,title],'string,path);
+   end;
+   if e.names<>nil then foreach i,n in e.names do self:personal(n,"entry.names["&i&"]");
+   if e.phones<>nil then foreach i,n in e.phones do if n<>nil and not IsString(n) then self:error("entry.phones["&i&"]: expected phone string");
+   if e.URLs<>nil then foreach i,n in e.URLs do if not IsString(n) then self:error("entry.URLs["&i&"]: expected URL string");
+   foreach field in '[emailAddrs,pagers,addresses] do if e.(field)<>nil then foreach i,n in e.(field) do begin
+    local path:="entry."&field&"["&i&"]";if not IsFrame(n) then self:error(path&": expected frame");
+    self:typed(n,if field='emailAddrs then '[email,emailPassword] else if field='pagers then '[pagerNum,pagerPIN,service] else '[address,address2,city,region,postal_code,country],'string,path);
+   end;
+   foreach field in '[owner,groupInfo] do if e.(field)<>nil and not IsFrame(e.(field)) then self:error("entry."&field&": expected frame");
+   if e.groupInfo<>nil and e.groupInfo.nowShowing<>nil and not SetContains('[selected,all],e.groupInfo.nowShowing) then self:error("entry.groupInfo.nowShowing: expected selected/all");
+   if e.owner<>nil then begin
+    self:typed(e.owner,'[bankAccounts,creditCards],'array,"entry.owner");
+    foreach field in '[bankAccounts,creditCards] do if e.owner.(field)<>nil then foreach i,n in e.owner.(field) do begin
+     local path:="entry.owner."&field&"["&i&"]";if not IsFrame(n) then self:error(path&": expected frame");
+     self:typed(n,if field='bankAccounts then '[bankName,bankAcctNum,bankContactNum] else '[creditCardName,creditCardNum,creditCardContactNum],'string,path);
+     if field='creditCards and n.creditCardExpDate<>nil and not IsInteger(n.creditCardExpDate) and not IsString(n.creditCardExpDate) then self:error(path&".creditCardExpDate: expected date/string");
+    end;
+    if e.owner.signature<>nil then self:signature(e.owner.signature,"entry.owner.signature");
+   end;
+   if e.mailAccess<>nil then foreach i,n in e.mailAccess do begin
+    local path:="entry.mailAccess["&i&"]";if not IsFrame(n) then self:error(path&": expected frame");
+    self:typed(n,'[mailPhone],'string,path);self:typed(n,'[mailNetwork],'symbol,path);self:typed(n,'[baud],'int,path);
+    if n.baud<>nil and n.baud<=0 then self:error(path&".baud: expected positive rate");
+   end;
+   self:objects(e.notes,"entry.notes");
+  end else if kind='dates then begin
+   self:dateFields(e,"entry");self:dateIcon(e,e,"entry");
+   if e.repeatingMeetingAlias<>nil then begin
+    if not StrEqual(soup,"Repeat Meetings") and not StrEqual(soup,"Repeat Notes") then self:error("entry.repeatingMeetingAlias: wrong soup");
+    if e.mtgStartDate<>nil or e.repeatType<>nil or e.mtgInfo<>nil or e.exceptions<>nil then self:error("entry.repeatingMeetingAlias: conflicting series fields");
+   end else begin
+    if e.mtgStartDate<0 then self:error("entry.mtgStartDate/mtgDuration: out of range");
+    if e.viewStationery='cribNote and (e.mtgDuration<>0 or e.mtgStartDate mod 1440<>0) then self:error("entry.mtgStartDate/mtgDuration: all-day event needs midnight and zero duration");
+    local recurring:=e.repeatType<>nil;
+    if recurring then begin
+     if not SetContains('[0,1,2,3,4,7],e.repeatType) or not IsInteger(e.mtgInfo) or e.mtgInfo<1 or e.mtgInfo>16777215 then self:error("entry.repeatType/mtgInfo: invalid recurrence");
+     try self.codec.pim:recurrence(e.repeatType,e.mtgInfo) onexception |evt.ex| do self:error("entry.repeatType/mtgInfo: invalid recurrence bits");
+     if not IsInteger(e.mtgStopDate) or e.mtgStopDate<e.mtgStartDate then self:error("entry.mtgStopDate: invalid stop date");
+    end else if e.mtgInfo<>nil or e.mtgStopDate<>nil or e.exceptions<>nil or e.instanceNotesData<>nil then self:error("entry.repeatType: missing recurrence");
+    if (StrEqual(soup,"Repeat Meetings") or StrEqual(soup,"Repeat Notes"))<>recurring then self:error("entry.repeatType: soup mismatch");
+    if (e.viewStationery='cribNote)<>(StrEqual(soup,"Calendar Notes") or StrEqual(soup,"Repeat Notes")) then self:error("entry.viewStationery: soup mismatch");
+    if e.viewStationery='repeatingMeeting and not recurring then self:error("entry.viewStationery: missing recurring");
+    if recurring and e.viewStationery='meeting then self:error("entry.viewStationery: expected repeatingMeeting");
+    if e.exceptions<>nil then foreach i,pair in e.exceptions do begin
+     if not IsArray(pair) or Length(pair)<>2 or not IsInteger(pair[0]) or pair[0]<0 then self:error("entry.exceptions["&i&"]: invalid pair");
+     if pair[1]<>nil then begin
+      local x:=pair[1];local stationery:=if e.viewStationery='cribNote then 'cribNote else 'exceptionMeeting;
+      if not IsFrame(x) or x.viewStationery<>stationery then self:error("entry.exceptions["&i&"]: invalid exception stationery");
+      local path:="entry.exceptions["&i&"]";
+      self:dateFields(x,path);self:dateIcon(x,e,path);
+      if x.class<>nil and x.class<>'meeting then self:error(path&".class: expected meeting");
+      if x.originDate<>nil and x.originDate<>pair[0] then self:error(path&".originDate: occurrence key mismatch");
+      foreach k in '[repeatType,mtgInfo,mtgStopDate,exceptions,instanceNotesData,repeatingMeetingAlias] do
+       if x.(k)<>nil then self:error(path&"."&k&": series field in exception");
+      // Native exceptions store changed fields only. Missing values inherit
+      // the series duration and this occurrence's normal time, respectively.
+      local start:=if x.mtgStartDate<>nil then x.mtgStartDate else pair[0];
+      local duration:=if x.mtgDuration<>nil then x.mtgDuration else e.mtgDuration;
+      if start<0 or duration<0 then self:error(path&": invalid time");
+      if e.viewStationery='cribNote and (duration<>0 or start mod 1440<>0) then self:error(path&": all-day exception needs midnight and zero duration");
+     end;
+    end;
+   end;
+  end else begin
+   // These are stock numeric/boolean caches, not arbitrary extension data.
+   // Reject malformed values before native merge/reflow replaces them.
+   self:typed(e,'[lastWidth,lastRollover],'int,"entry");
+   foreach key in '[lastWidth,lastRollover] do if e.(key)<>nil and e.(key)<0 then self:error("entry."&key&": negative native cache value");
+   if not SetContains([nil,true],e.needsSort) then self:error("entry.needsSort: expected boolean");
+   if IsArray(e.topics) then foreach i,t in e.topics do begin
+    if not IsFrame(t) then self:error("entry.topics["&i&"]: expected task");
+    local at:="entry.topics["&i&"]";
+    self:typed(t,'[lastWidth,storeIndex],'int,at);
+    foreach key in '[lastWidth,storeIndex] do if t.(key)<>nil and t.(key)<0 then self:error(at&"."&key&": negative native cache value");
+    self.codec.lossless:todoShape(t);self:todoStyles(t.styles,t.text);if t.viewBounds then self:bounds(t.viewBounds,"entry.topics["&i&"].viewBounds");
+   end;
+  end;
+ end,
+ aliasLink:func(link,path) begin
+  if not IsFrame(link) or link.representation<>nil then self:error(path&": expected alias representation");
+ end,
+ linkDomain:func(link,records,kind,soups,path) begin
+  if not IsFrame(link) or link.class<>'|ubx.link| or not IsInteger(link.target) or link.target<0 or link.target>=Length(records) then self:error(path&": expected package link");
+  local target:=records[link.target];
+  if target.kind<>kind or (soups<>nil and not self.codec.pim:has(soups,target.soup)) then self:error(path&": wrong target domain");
+  return target.entry;
+ end,
+ domains:func(v,records,path,owner) begin
+  if IsFrame(v) then begin
+   if v.class='|ubx.link| then begin
+    if v.representation='entry then begin
+     // Only the stock exception back-reference has a verified direct-entry
+     // representation. Arbitrary entry pointers become detached cached
+     // frames after eviction and cannot be treated as portable aliases.
+     local allowed:=nil;
+     if owner<>nil and records[owner].kind='dates and IsArray(records[owner].entry.exceptions) then
+      foreach i,pair in records[owner].entry.exceptions do if IsArray(pair) and Length(pair)=2 and IsFrame(pair[1]) and
+       v=pair[1].repeatTemplate and StrEqual(Downcase(path),"record["&owner&"].entry.exceptions["&i&"][1].repeattemplate") then allowed:=true;
+     if not allowed then self:error(path&": direct entry reference outside native Dates exception");
+    end;return nil;
+   end;
+   if v.class='|ubx.cityRef/1| then begin
+    if owner=nil or records[owner].kind<>'names or records[owner].entry.class<>'worksite or
+     not StrEqual(path,"record["&owner&"].entry.cityAlias") then self:error(path&": city marker outside worksite.cityAlias");
+    self:cityMatch(v);return nil;
+   end;
+   if self:nameRefClass(v.class) then begin
+    self:aliasLink(v._alias,path&"._alias");
+    self:linkDomain(v._alias,records,'names,nil,path&"._alias");
+    local target:=records[v._alias.target].entry;
+    if v._entryClass<>nil and v._entryClass<>target.class then self:error(path&"._entryClass: target class mismatch");
+   end;
+   local root:=owner<>nil and v=records[owner].entry;
+   local dates:=owner<>nil and records[owner].kind='dates and
+    (root or SetContains('[exceptionMeeting,cribNote],v.viewStationery));
+   local names:=root and records[owner].kind='names;
+   foreach k,item in v do begin
+    local at:=path&"."&k;
+    if item<>nil then begin
+     if names and k='cityAlias and (v.class<>'worksite or not IsFrame(item) or item.class<>'|ubx.cityRef/1|) then
+      self:error(at&": expected worksite city reference");
+     if names and SetContains('[bdayEvent,anniversaryEvent],k) then begin
+      self:aliasLink(item,at);
+      local target:=self:linkDomain(item,records,'dates,["Repeat Meetings","Repeat Notes"],at);
+      if target.repeatType=nil then self:error(at&": expected recurring event");
+     end else if dates and (k='repeatingMeetingAlias or k='repeatTemplate) then begin
+      if k='repeatingMeetingAlias then self:aliasLink(item,at);
+      if k='repeatTemplate and (root or not IsFrame(item) or item.representation<>'entry) then
+       self:error(at&": repeatTemplate requires an exception's direct series entry reference");
+      local target:=self:linkDomain(item,records,'dates,["Repeat Meetings","Repeat Notes"],at);
+      if target.repeatType=nil then self:error(at&": expected series");
+      if k='repeatingMeetingAlias and root and not StrEqual(records[item.target].soup,records[owner].soup) then self:error(at&": instance/series soup mismatch");
+      if k='repeatTemplate and owner<>nil and item.target<>owner then self:error(at&": wrong owning series");
+     end else if dates and k='instanceNotesData then begin
+      foreach pair in item do begin
+       if not IsArray(pair) or Length(pair)<>2 then self:error(at&": invalid pair");
+       self:aliasLink(pair[1],at);
+       local target:=self:linkDomain(pair[1],records,'dates,["Repeat Meetings","Repeat Notes"],at);
+       if target.repeatingMeetingAlias=nil then self:error(at&": expected instance notes");
+       if owner<>nil and target.repeatingMeetingAlias.target<>owner then self:error(at&": wrong owning series");
+      end;
+     end else if (dates and (k='mtgLocation or k='mtgInvitees)) or (names and v.class='group and k='members) then begin
+      local refs:=if k='mtgLocation then [item] else item;
+      if not IsArray(refs) then self:error(at&": expected native references");
+      foreach ref in refs do begin
+       if not IsFrame(ref) or not self:nameRefClass(ref.class) then self:error(at&": expected nameRef");
+       if k='mtgLocation and ref.class<>'|nameRef.meetingPlace| then self:error(at&": expected meetingPlace reference");
+       if k='members and ref.class<>ClassOf(item) then self:error(at&": member/reference array class mismatch");
+      end;
+     end;
+    end;
+    self:domains(item,records,at,owner);
+   end;
+  end else if IsArray(v) then foreach i,item in v do self:domains(item,records,path&"["&i&"]",owner);
+ end,
+ entry:func(node) begin
+  try self:entryChecked(node) onexception |evt.ex| do begin
+   local ex:=CurrentException();self:error("record["&node.key&"]."&(if IsString(ex.message) then ex.message else ex.name&""));
+  end;
+ end,
+ entryChecked:func(node) begin
+  local e:=node.entry;local kind:=self:kind(node.soup);
+  if node.kind<>kind or not IsFrame(e) then self:error("record kind/soup mismatch");
+  self.codec.lossless:frame(node.source,'[id,modified,version],"archive source metadata");
+  if not IsInteger(node.source.id) or node.source.id<0 then self:error("invalid source metadata");
+  if node.source.modified<>nil and not IsInteger(node.source.modified) then self:error("invalid source modification time");
+  if node.source.version<>nil and not IsInteger(node.source.version) then self:error("invalid source version");
+  if HasSlot(e,'_uniqueID) or HasSlot(e,'_modTime) or HasSlot(e,'_version) then self:error("source storage identity in record");
+  if HasSlot(e,'|archiveSource:UBX|) then self:error("reserved provenance inside record body");
+  if e.labels<>nil and not IsSymbol(e.labels) then self:error("invalid folder label");
+  self:semantic(e,kind,node.soup);
+  if kind='notes then begin
+   if not SetContains('[paperroll,list,checklist],e.class) or e.viewStationery<>'paperroll then self:error("unsupported Notes stationery");
+   if e.class='paperroll and not IsArray(e.data) then self:error("missing Notes objects");
+   if not IsInteger(e.height) or e.height<0 or e.height>32767 or not IsInteger(e.timestamp) or e.timestamp<0 then self:error("invalid Notes dimensions/timestamp");
+   if e.title<>nil and not IsString(e.title) then self:error("invalid Notes title");
+   if e.class<>'paperroll then self:topics(e.topics,nil,nil);
+  end else if kind='names then begin
+   if not SetContains('[person,company,group,owner,worksite],e.class) or e.version<>2 then self:error("unsupported Names card");
+   if (e.class='person or e.class='owner) and not IsFrame(e.name) then self:error("invalid personal name");
+   if e.class='company and not IsString(e.company) then self:error("invalid company name");
+   if e.class='group and (not IsString(e.group) or not IsArray(e.members)) then self:error("invalid group members/name");
+   if e.class='group and not self:nameRefClass(ClassOf(e.members)) then self:error("group members need a native name-reference array class");
+   if e.class='worksite and not IsString(e.place) then self:error("invalid worksite name");
+   if e.bdayEvent<>nil and (not IsFrame(e.bdayEvent) or e.bdayEvent.class<>'|ubx.link|) then self:error("invalid birthday event link");
+   if e.anniversaryEvent<>nil and (not IsFrame(e.anniversaryEvent) or e.anniversaryEvent.class<>'|ubx.link|) then self:error("invalid anniversary event link");
+  end else if kind='dates then begin
+   if e.repeatingMeetingAlias then begin
+    if not IsArray(e.notes) or not IsFrame(e.repeatingMeetingAlias) or e.repeatingMeetingAlias.class<>'|ubx.link| then self:error("invalid repeating instance notes");
+    return true;
+   end;
+   if e.class<>'meeting or not IsInteger(e.mtgStartDate) or not IsInteger(e.mtgDuration) or e.mtgDuration<0 then self:error("invalid Dates record");
+   if not SetContains('[meeting,repeatingMeeting,cribNote],e.viewStationery) then self:error("unsupported Dates stationery");
+   if e.mtgAlarm<>nil and not IsInteger(e.mtgAlarm) then self:error("invalid alarm");
+   if e.exceptions then foreach pair in e.exceptions do begin
+    if not IsArray(pair) or Length(pair)<>2 or not IsInteger(pair[0]) or (pair[1]<>nil and not IsFrame(pair[1])) then self:error("invalid recurrence exception");
+   end;
+   if e.instanceNotesData then foreach pair in e.instanceNotesData do begin
+    if not IsArray(pair) or Length(pair)<>2 or not IsInteger(pair[0]) or not IsFrame(pair[1]) or pair[1].class<>'|ubx.link| then self:error("invalid instance note link");
+   end;
+  end else begin
+   if e.date=0 then begin
+    if not IsArray(e.topics) or Length(e.topics)=0 then self:error("entry.topics: select at least one repeating template");
+    return self.codec.recurringTodo:entry(e);
+   end;
+   if e.class<>'todo or not IsInteger(e.date) or e.date<=0 or e.date mod 1440<>0 then self:error("invalid To Do day");
+   foreach t in e.topics do if t.repeatInfo<>nil or t.repeatDone<>nil then self:error("repeating templates require the date=0 archive v2 container");
+   self:topics(e.topics,true,e.date);
+  end;
+ end,
+ topics:func(topics,todo,day) begin
+  if not IsArray(topics) or Length(topics)>1024 then self:error("invalid topic list");
+  local ids:=[];local previous:=if todo then -1 else 0;
+  foreach t in topics do begin
+   if not IsFrame(t) or not IsString(t.text) then self:error("invalid topic");
+   if todo then begin
+    if t.level<>nil and (not IsInteger(t.level) or t.level<0 or t.level>32) then self:error("invalid task level");
+   end else if not IsInteger(t.level) or t.level<0 or t.level>previous+1 then self:error("invalid topic hierarchy");
+   previous:=t.level;
+   if t.mtgDone<>nil and t.mtgDone<>true then self:error("invalid completion state");
+   if todo then begin
+    self:todoStyles(t.styles,t.text);
+    if not IsInteger(t.unique) or SetContains(ids,t.unique) then self:error("duplicate task identity");AddArraySlot(ids,t.unique);
+    if not IsInteger(t.mtgPriority) or t.mtgPriority<0 or t.mtgPriority>3 then self:error("invalid priority");
+    if t.remindForDate<>nil then begin
+     if not IsInteger(t.remindForDate) then self:error("invalid task reminder");
+     if day>0 and (t.remindForDate<1440 or t.remindForDate>97827840 or t.remindForDate-day>10080 or t.remindForDate mod 1440<>0) then
+      self:error("To Do reminder needs a supported whole-day date and at most 7 days advance notice");
+    end;
+   end;
+  end;
+ end,
+ export:func(kind,refs) self:exportDetail(kind,refs).bundle,
+ exportDetail:func(kind,refs) self:exportSelected(kind,refs,nil),
+ exportSelected:func(kind,refs,selectedTopics) begin
+  if not IsArray(refs) or Length(refs)=0 or Length(refs)>100 then self:error("select 1 to 100 records");
+  local state:={originals:[],versions:[],records:[],nodes:0,bytes:0};local roots:=[];
+  foreach ref in refs do begin
+   if self:kind(ref.soup)<>kind or not IsInteger(ref.id) then self:error("invalid export reference");
+   local e:=self.codec.pim:findRef(ref);
+   if kind='todos then begin
+    local found:=nil;foreach t in e.topics do if t.unique=ref.topic then found:=true;
+    if not found then self:error("task no longer exists");
+   end;
+   local key:=self:add(e,ref.soup,state);if not SetContains(roots,key) then AddArraySlot(roots,key);
+  end;
+  local i:=0;
+  while i<Length(state.records) do begin
+   state.current:=state.originals[i];local source:=Clone(state.current);
+   if selectedTopics and kind='todos then begin
+    local topics:=[];
+    foreach ref in refs do if ref.id=state.current._uniqueID and
+      (not ref.storeSignature or ref.storeSignature=EntryStore(state.current):GetSignature()) then
+     foreach t in source.topics do if t.unique=ref.topic then AddArraySlot(topics,t);
+    if Length(topics)=0 then self:error("selected task no longer exists");
+    source.topics:=topics;
+   end;
+   state.records[i].source:=self:copy(if source.|archiveSource:UBX| then source.|archiveSource:UBX| else
+    {id:source._uniqueID,modified:source._modTime,version:source._version},state,0,true);
+   RemoveSlot(source,'|archiveSource:UBX|);
+   foreach k in '[_uniqueID,_modTime,_version] do RemoveSlot(source,k);
+   state.records[i].entry:=self:copy(source,state,0,true);self:entry(state.records[i]);i:=i+1;
+  end;
+  local folders:={};
+  foreach node in state.records do if node.entry.labels and node.entry.labels<>'_ownerNames then begin
+   local label:=node.entry.labels;
+   local title:=GetFolderStr(label);
+   if not IsString(title) then self:error("source folder is not registered");
+   folders.(label):=Clone(title);
+  end;
+  local format:='|ubx.archive/1|;
+  foreach node in state.records do if node.kind='todos then begin
+   if node.entry.date=0 then format:='|ubx.archive/2|
+   else foreach t in node.entry.topics do if t.remindForDate<>nil and t.remindForDate<=node.entry.date then format:='|ubx.archive/2|;
+  end;
+  if state.hasCities then format:='|ubx.archive/3|;
+  local bundle:={format:format,records:state.records,roots:roots,folders:folders};
+  bundle:=self:preflight(bundle,kind);
+  local identities:=[];
+  foreach i,e in state.originals do begin
+   if e._modTime<>state.versions[i] then self:error("source changed while exporting; refresh and export again");
+   AddArraySlot(identities,{soup:state.records[i].soup,id:e._uniqueID,storeSignature:EntryStore(e):GetSignature(),modified:e._modTime});
+  end;
+  return {bundle:bundle,identities:identities};
+ end,
+ edges:func(v,state,depth) begin
+  if depth>32 then self:error("link nesting limit");
+  if IsFrame(v) then begin
+   if v.class='|ubx.link| then self:visit(v.target,state)
+   else foreach k,item in v do self:edges(item,state,depth+1);
+  end else if IsArray(v) then foreach item in v do self:edges(item,state,depth+1);
+ end,
+ visit:func(key,state) begin
+  if not IsInteger(key) or key<0 or key>=Length(state.records) then self:error("dangling package link");
+  if SetContains(state.seen,key) then return nil;AddArraySlot(state.seen,key);
+  self:edges(state.records[key].entry,state,0);
+ end,
+ graph:func(bundle,kind) begin
+  local selected:=[];local state:={records:bundle.records,seen:[]};local days:=[];
+  foreach node in bundle.records do begin
+   if node.kind='names and node.entry.class='worksite and node.entry.cityAlias<>nil and bundle.format<>'|ubx.archive/3| then self:error("city references require native archive v3");
+   self:domains(node.entry,bundle.records,"record["&node.key&"].entry",node.key);
+  end;
+  foreach key in bundle.roots do begin
+   if not IsInteger(key) or key<0 or key>=Length(bundle.records) or SetContains(selected,key) or bundle.records[key].kind<>kind then self:error("invalid/duplicate root selection");
+   AddArraySlot(selected,key);self:visit(key,state);
+  end;
+  if Length(state.seen)<>Length(bundle.records) then self:error("unreferenced dependency record");
+  foreach node in bundle.records do if node.kind='todos then begin
+   if node.entry.date=0 and bundle.format='|ubx.archive/1| then self:error("repeating To Do requires native archive v2+");
+   if node.entry.date>0 and bundle.format='|ubx.archive/1| then foreach t in node.entry.topics do
+    if t.remindForDate<>nil and t.remindForDate<=node.entry.date then self:error("expired To Do reminders require native archive v2");
+   if SetContains(days,node.entry.date) then self:error("multiple To Do containers for one date");AddArraySlot(days,node.entry.date);
+  end;
+ end,
+ resolve:func(v,saved,depth,cities) begin
+  if depth>32 then self:error("link nesting limit");
+  if IsFrame(v) then begin
+   if v.class='|ubx.link| then begin
+    if v.representation='entry then return saved[v.target];
+    return MakeEntryAlias(saved[v.target]);
+   end;
+   if v.class='|ubx.cityRef/1| then begin foreach city in cities do if city.marker=v then return city.alias;self:error("city reference was not prepared");end;
+   local f:=Clone(v);foreach k,item in v do f.(k):=self:resolve(item,saved,depth+1,cities);
+   if f.viewStationery='para then f._proto:=GetRoot().paperroll:MakeTextNote("x",nil).data[0]._proto;
+   return f;
+  end;
+  if IsArray(v) then begin local a:=Clone(v);foreach i,item in v do a[i]:=self:resolve(item,saved,depth+1,cities);return a;end;
+  return v;
+ end,
+ emptyDay:func(e) begin
+  // Stock RollEntryOver can leave a pristine empty destination beside the
+  // day container it moved. It carries no user content and is not ambiguous.
+  if e.class<>'todo or not IsInteger(e.date) or e.date<=0 or not IsArray(e.topics) or Length(e.topics)<>0 or
+   not SetContains([nil,true],e.needsSort) then return nil;
+  foreach k,v in e do if not SetContains('[class,date,topics,needsSort,lastWidth,_uniqueID,_modTime,_version],k) then return nil;
+  return e.lastWidth=nil or (IsInteger(e.lastWidth) and e.lastWidth>=0);
+ end,
+ days:func(date) begin
+  local store:=self.codec.bridge:target();
+  local soup:=if store:HasSoup("To Do List") then store:GetSoup("To Do List") else nil;if not soup then return [];
+  local cursor:=soup:Query(nil);local entries:=[];
+  loop begin
+   local e:=cursor:Entry();if not e then break;
+   if e.date=date then AddArraySlot(entries,e);
+   cursor:Next();
+  end;return entries;
+ end,
+ day:func(date) begin
+  local found:=nil;
+  foreach e in self:days(date) do begin
+   if date=0 and found then self:error("duplicate repeating To Do container");
+   if not found or (self:emptyDay(found) and not self:emptyDay(e)) or
+    (self:emptyDay(found)=self:emptyDay(e) and e._uniqueID<found._uniqueID) then found:=e;
+  end;return found;
+ end,
+ dayIDs:func(date) begin
+  local ids:=[];foreach e in self:days(date) do foreach t in e.topics do if not SetContains(ids,t.unique) then AddArraySlot(ids,t.unique);
+  return ids;
+ end,
+ mergeMetadata:func(target,source,definitions) begin
+  if not target then return nil;
+  foreach k,v in source do if not SetContains('[topics,needsSort,lastWidth,|archiveSource:UBX|],k) and HasSlot(target,k) and
+   not self.codec.recurringTodo:equal(v,target.(k)) then begin
+   if k<>'labels or not StrEqual(definitions.(v),GetFolderStr(target.labels)) then self:error("entry."&k&": conflicts with target To Do container");
+  end;
+ end,
+ app:func(kind) begin
+  if kind='notes then return 'paperroll;
+  if kind='names then return 'cardfile;
+  return 'calendar;
+ end,
+ folders:func(records,definitions,created) begin
+  local maps:=TotalClone({notes:{},names:{},dates:{},todos:{}});
+  foreach node in records do if node.entry.labels and node.entry.labels<>'_ownerNames then begin
+   local label:=node.entry.labels;local map:=maps.(node.kind);local title:=definitions.(label);
+   if not map.(label) then begin
+    local app:=self:app(node.kind);local tags:=GetFolderList(app,nil);local target:=nil;
+    if SetContains(tags,label) and StrEqual(GetFolderStr(label),title) then target:=label;
+    if not target then foreach tag in tags do if StrEqual(GetFolderStr(tag),title) then begin target:=tag;break;end;
+    if not target then begin
+     target:=AddFolder(Clone(title),app);
+     if not target then self:error("no local folder slot available");
+     AddArraySlot(created,{tag:target,app:app});
+    end;
+    map.(label):=target;
+   end;
+  end;return maps;
+ end,
+ preflight:func(bundle,kind) self:preflightMeasured(bundle,kind,nil),
+ preflightMeasured:func(bundle,kind,working) begin
+  if not IsFrame(bundle) or not SetContains('[|ubx.archive/1|,|ubx.archive/2|,|ubx.archive/3|],bundle.format) or not IsArray(bundle.records) or
+   Length(bundle.records)=0 or Length(bundle.records)>100 or not IsArray(bundle.roots) or Length(bundle.roots)=0 then self:error("invalid archive envelope");
+  self.codec.lossless:frame(bundle,'[format,records,roots,folders],"archive envelope");
+  if not IsFrame(bundle.folders) then self:error("missing folder manifest");
+  local state:={records:bundle.records,nodes:0,bytes:0};local records:=[];
+  foreach i,node in bundle.records do begin
+   self.codec.lossless:frame(node,'[key,kind,soup,entry,source],"archive record");
+   if node.key<>i or not IsString(node.soup) then self:error("invalid record key");
+   local copy;
+   try copy:=self:copy(node,state,0,nil) onexception |evt.ex| do begin
+    local ex:=CurrentException();self:error("record["&i&"].entry: "&(if IsString(ex.message) then ex.message else ex.name&""));
+   end;
+   self:entry(copy);AddArraySlot(records,copy);
+  end;
+  foreach key in bundle.roots do if not IsInteger(key) or key<0 or key>=Length(records) or records[key].kind<>kind then self:error("invalid root selection");
+  local checked:={format:bundle.format,records:records,roots:Clone(bundle.roots),folders:Clone(bundle.folders)};
+  self:graph(checked,kind);
+  foreach label,title in bundle.folders do begin
+   if not IsString(title) or StrLen(title)=0 or StrLen(title)>64 then self:error("invalid folder title");
+  end;
+  foreach node in records do if node.entry.labels and node.entry.labels<>'_ownerNames and not bundle.folders.(node.entry.labels) then self:error("missing folder definition");
+  local budget:=self:wireBudget(checked);
+  if working then working.bytes:=budget.nsof+budget.nodes*8;
+  return checked;
+ end,
+ withoutLinks:func(v,depth) begin
+  if depth>32 then self:error("link nesting limit");
+  if IsFrame(v) then begin
+   if v.class='|ubx.link| or v.class='|ubx.cityRef/1| then return nil;
+   local f:=Clone(v);foreach k,item in v do f.(k):=self:withoutLinks(item,depth+1);return f;
+  end;
+  if IsArray(v) then begin local a:=Clone(v);foreach i,item in v do a[i]:=self:withoutLinks(item,depth+1);return a;end;
+  // Native AddCard classifies strings in place (for example worksite.place).
+  // Its staging record must not share mutable binaries with the validated
+  // second-pass plan, otherwise restoring the original string class is lost.
+  if IsBinary(v) then return Clone(v);
+  return v;
+ end
+});

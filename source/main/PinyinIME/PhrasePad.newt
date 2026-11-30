@@ -1,0 +1,119 @@
+// Reuse the released pen capture, native text commit, controls and layout.
+DefGlobalVar('ubxHandwritingPhrasePad, {
+    _proto: ubxHandwritingPad,
+    stepChildren: Clone(ubxHandwritingPad.stepChildren),
+    phraseMatcher: ubxHandwritingPhraseMatcher,
+    singleCandidates: ubxHandwritingSingleCandidates,
+    phrases: nil,
+    candidateBounds: ubxHandwritingPad.stepChildren[0].viewBounds,
+    candidateEdges: nil,
+    characterButton: nil,
+
+    recognize: func(strokes) self.singleCandidates:recognize(self, strokes),
+
+    updateInk: func() begin
+        self.phrases := nil;
+        inherited:updateInk();
+    end,
+
+    startRecognition: func() begin
+        if Length(self.strokes[0]) = 0 or Length(self.strokes[1]) = 0 then
+            return inherited:startRecognition();
+        :settleTarget();
+        self.phrases := self.phraseMatcher:recognize(self, self.strokes);
+        if Length(self.phrases) = 0 then begin
+            self.phrases := nil;
+            return inherited:startRecognition();
+        end;
+        self.matches := [];
+        self.awaitingBoxes := [0, 1];
+        self.chosenText := "";
+        self.notice := "选择词组或逐字输入";
+        :refresh();
+    end,
+
+    choose: func(index) begin
+        if not self.phrases then return inherited:choose(index);
+        if index < Length(self.candidateEdges) then return :commit(self.phrases[index]);
+    end,
+
+    chooseCharacters: func() begin
+        if not self.phrases then return nil;
+        self.phrases := nil;
+        :nextBox();
+    end,
+
+    candidateText: func(items, gap) begin
+        local line := "";
+        for i := 0 to Length(items)-1 do
+            line := line & (if i = 0 then "   " else gap) & items[i];
+        return line;
+    end,
+
+    refresh: func() begin
+        inherited:refresh();
+        local row := self.candidateLine;
+        if not row then return nil;
+        local right := if self.phrases then 235 else self.candidateBounds.right;
+        if row.viewBounds.right <> right then begin
+            local bounds := Clone(self.candidateBounds);
+            bounds.right := right;
+            SetValue(row, 'viewBounds, bounds);
+        end;
+        if self.characterButton then begin
+            if self.phrases then self.characterButton:Show() else self.characterButton:Hide();
+        end;
+        local items := if self.phrases then Clone(self.phrases)
+            else (foreach match in self.matches collect ("" & Chr(match)));
+        if Length(items) > 10 then SetLength(items, 10);
+        local font := {family: 'beijing, face: 0, size: 14};
+        local gap := "  ";
+        local width := row.viewBounds.right-row.viewBounds.left-6;
+        local line := :candidateText(items, gap);
+        if StrFontWidth(line, font) > width then begin
+            gap := " ";
+            line := :candidateText(items, gap);
+            if StrFontWidth(line, font) > width then font.size := 12;
+        end;
+        while Length(items) > 1 and StrFontWidth(line, font) > width do begin
+            SetLength(items, Length(items)-1);
+            line := :candidateText(items, gap);
+        end;
+        local edges := [];
+        local prefix := "   ";
+        local gapWidth := StrFontWidth(gap, font);
+        for i := 0 to Length(items)-1 do begin
+            prefix := prefix & items[i];
+            AddArraySlot(edges, 2+StrFontWidth(prefix, font)+(gapWidth div 2));
+            prefix := prefix & gap;
+        end;
+        self.candidateEdges := edges;
+        SetValue(row, 'viewFont, font);
+        SetValue(row, 'text, line);
+    end,
+});
+
+// Use the same measured widths for label rendering and hit testing, including words.
+ubxHandwritingPhrasePad.stepChildren[0] := Clone(ubxHandwritingPad.stepChildren[0]);
+ubxHandwritingPhrasePad.stepChildren[0].ViewClickScript := func(unit) begin
+    local pad := self:Parent();
+    local x := GetPoint(firstX, unit)-self:GlobalBox().left;
+    for i := 0 to Length(pad.candidateEdges)-1 do
+        if x < pad.candidateEdges[i] then begin
+            pad.candidateIndex := i;
+            self:TrackButton(unit);
+            break;
+        end;
+    return true;
+end;
+AddArraySlot(ubxHandwritingPhrasePad.stepChildren, {
+    _proto: protoTextButton,
+    viewBounds: {left: 241, top: 5, right: 296, bottom: 32},
+    viewFont: ubxHandwritingFont,
+    text: "逐字",
+    ViewSetupDoneScript: func() begin
+        self:Parent().characterButton := self;
+        self:Hide();
+    end,
+    buttonClickScript: func() self:Parent():chooseCharacters(),
+});

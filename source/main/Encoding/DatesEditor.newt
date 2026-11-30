@@ -1,0 +1,79 @@
+// The stock OS 2.1 editor clamps every meeting to 30 minutes on save, even
+// when only its title/alarm was edited. Preserve an existing shorter duration
+// when the native date/time controls were left untouched.
+DefGlobalVar('ubxDatesEditorProto,{
+ installed:nil,views:nil,locationInstalled:nil,
+ locationName:func(reference) begin
+  local value:=Perform(self,'|ubxLocationNameSaved:UBX|,[reference]);
+  // The stock location control truncates this result in place for display.
+  // GetDataDefs.Get may return the linked Names entry's actual company
+  // string. Isolate that display buffer before the ROM shortens it.
+  return if IsString(value) then Clone(value) else value;
+ end,
+ updateTime:func() begin
+  // selectedMeeting is inherited through the editor's context chain, so use
+  // the same lexical lookup as the ROM method, rather than a frame-only read.
+  local e:=selectedMeeting;
+  local duration:=self:GetMeetingSlot(e,'mtgDuration);
+  local start:=e.mtgStartDate;
+  if e.viewStationery<>'cribNote and IsInteger(duration) and duration>=0 and duration<30 and
+   newtMtgStopTime=newtMtgStartTime+duration then begin
+   newMtgDate:=newMtgDate-newMtgDate mod 1440+newtMtgStartTime;newMtgDuration:=duration;
+   // Keep the ROM's date/instance-note and recurrence-scope handling; omit
+   // only its unconditional 30-minute clamp for an unchanged short duration.
+   if self:IsNonExceptionRepeatingMeeting(e) then begin
+    if needToChangeThisOrFutureOccurrences then self:ChangeThisOrFutureOccurrences();
+   end else begin
+    if newMtgDate<>start then begin
+     self:UpdateNotesData(e.repeatTemplate,start,newMtgDate);
+     self:ChangeMeeting(e,'mtgStartDate,newMtgDate);
+    end;
+   end;return nil;
+  end;
+  return Perform(self,'|ubxUpdateTimeSaved:UBX|,[]);
+ end,
+ openWrapper:func(entry,date,options) begin
+  local result:=Perform(self,'|ubxOpenMeetingSaved:UBX|,[entry,date,options]);
+  local s:=GetGlobalVar('|ubxEncoding:UBX|).datesEditor;s:prune(nil);
+  foreach v in self:ChildViewFrames() do if v.viewCObject and IsFunction(v.CloseSlip) and
+   not HasSlot(v,'|ubxUpdateTimeSaved:UBX|) and IsFunction(v.UpdateTime) and
+   IsArray(v.UpdateTime.literals) and SetContains(v.UpdateTime.literals,'newMtgDuration) and
+   SetContains(v.UpdateTime.literals,'ChangeMeeting) then begin
+   v.(EnsureInternal('|ubxUpdateTimeSaved:UBX|)):=v.UpdateTime;
+   v.UpdateTime:=s.updateTime;AddArraySlot(s.views,v);
+  end;return result;
+ end,
+ prune:func(restore) begin
+  local keep:=[];
+  foreach v in self.views do begin
+   if restore or not v.viewCObject then begin
+    if v.UpdateTime=self.updateTime then v.UpdateTime:=v.|ubxUpdateTimeSaved:UBX|;
+    RemoveSlot(v,'|ubxUpdateTimeSaved:UBX|);
+   end else AddArraySlot(keep,v);
+  end;self.views:=keep;
+ end,
+ start:func() begin
+  local cal:=GetRoot().calendar;local f:=cal.OpenMeetingSlip;
+  if not IsFunction(f) or f.numArgs mod 65536<>3 then return nil;
+  self.views:=[];cal.(EnsureInternal('|ubxOpenMeetingSaved:UBX|)):=f;
+  cal.OpenMeetingSlip:=self.openWrapper;self.installed:=true;
+  local name:=cal.getNameOfLocation;
+  if IsFunction(name) and name.numArgs mod 65536=1 and IsArray(name.literals) and
+   Length(name.instructions)=9 and Length(name.literals)=5 and
+   name.literals[0]='company and name.literals[1]='text and
+   name.literals[2]='|nameRef.meetingPlace| and name.literals[3]='GetDataDefs and name.literals[4]='Get then begin
+   cal.(EnsureInternal('|ubxLocationNameSaved:UBX|)):=name;
+   cal.getNameOfLocation:=self.locationName;self.locationInstalled:=true;
+  end;
+ end,
+ stop:func() begin
+  if not self.installed then return nil;self:prune(true);local cal:=GetRoot().calendar;
+  if cal.OpenMeetingSlip=self.openWrapper then begin
+   cal.OpenMeetingSlip:=cal.|ubxOpenMeetingSaved:UBX|;RemoveSlot(cal,'|ubxOpenMeetingSaved:UBX|);
+  end;self.installed:=nil;
+  if self.locationInstalled then begin
+   if cal.getNameOfLocation=self.locationName then cal.getNameOfLocation:=cal.|ubxLocationNameSaved:UBX|;
+   RemoveSlot(cal,'|ubxLocationNameSaved:UBX|);self.locationInstalled:=nil;
+  end;
+ end
+});

@@ -1,0 +1,191 @@
+// OS 2.1 recurring tasks are templates in one date=0 container. Ordinary
+// task dates remain strictly positive. This contract is native archive v2.
+DefGlobalVar('ubxRecurringTodoProto,{
+ codec:nil,
+ error:func(path,message) self.codec.archive:error(path&": "&message),
+ day:func(n) IsInteger(n) and n>=1440 and n mod 1440=0 and n<=97827840,
+ task:func(t,path) begin
+  self.codec.lossless:frame(t,'[text,styles,mtgPriority,mtgDone,viewBounds,unique,source,level,repeatInfo,repeatDone],path);
+  local r:=t.repeatInfo;
+  if not IsFrame(r) then self:error(path&".repeatInfo","expected a native repeating template");
+  self.codec.lossless:frame(r,'[viewStationery,repeatType,mtgInfo,mtgStartDate,mtgStopDate,exceptions,instanceNotesData,reminderInterval],path&".repeatInfo");
+  if r.viewStationery<>nil and r.viewStationery<>'repeatingMeeting then self:error(path&".repeatInfo.viewStationery","expected RepeatingMeeting");
+  if not self:day(r.mtgStartDate) then self:error(path&".repeatInfo.mtgStartDate","invalid first due date");
+  if r.mtgStopDate<>536870911 and (not self:day(r.mtgStopDate) or r.mtgStopDate<r.mtgStartDate) then self:error(path&".repeatInfo.mtgStopDate","invalid final due date");
+  // CreateToDoItem can persist documented kNever as a date=0 template.
+  // Preserve its zero rule bits and use the ROM evaluator, whose OS 2.1
+  // behavior must not be inferred from the constant's name.
+  if r.repeatType=5 then begin
+   if r.mtgInfo<>0 then self:error(path&".repeatInfo.mtgInfo","legacy native type-5 template requires zero rule bits");
+  end else begin
+   if not SetContains('[0,1,2,3,4,7],r.repeatType) or not IsInteger(r.mtgInfo) or r.mtgInfo<1 or r.mtgInfo>16777215 then self:error(path&".repeatInfo","unsupported recurrence or out-of-range rule bits");
+   try self.codec.pim:recurrence(r.repeatType,r.mtgInfo) onexception |evt.ex| do self:error(path&".repeatInfo","invalid recurrence bits");
+  end;
+  if r.exceptions<>nil or r.instanceNotesData<>nil then self:error(path&".repeatInfo","Dates exceptions are not a To Do template");
+  if r.reminderInterval<>nil and (not IsInteger(r.reminderInterval) or r.reminderInterval<1440 or r.reminderInterval>10080 or r.reminderInterval mod 1440<>0) then self:error(path&".repeatInfo.reminderInterval","expected 1 to 7 whole days");
+  if r.reminderInterval<>nil and r.mtgStartDate-r.reminderInterval<1440 then self:error(path&".repeatInfo.reminderInterval","first notice precedes supported task dates");
+  if t.remindForDate<>nil then self:error(path&".remindForDate","template reminder belongs in repeatInfo");
+  if not IsArray(t.repeatDone) or Length(t.repeatDone)>1024 then self:error(path&".repeatDone","expected completion-date list");
+  local seen:=[];
+  foreach date in t.repeatDone do begin
+   if not self:day(date) or SetContains(seen,date) then self:error(path&".repeatDone","invalid or duplicate completion date");
+   local due:=date+(if r.reminderInterval then r.reminderInterval else 0);
+   if NextMeeting(due,r)<>due then self:error(path&".repeatDone","completion date is not an occurrence");
+   AddArraySlot(seen,date);
+  end;
+ end,
+ entry:func(e) begin
+  if e.class<>'todo or e.date<>0 or not self:day(e.lastRollover) then self:error("entry.lastRollover","invalid repeating container checkpoint");
+  self.codec.archive:topics(e.topics,true,0);
+  foreach i,t in e.topics do self:task(t,"entry.topics["&i&"]");
+ end,
+ equal:func(a,b) begin
+  if ClassOf(a)<>ClassOf(b) then return nil;
+  if IsFrame(a) then begin
+   if Length(a)<>Length(b) then return nil;
+   foreach k,v in a do if not HasSlot(b,k) or not self:equal(v,b.(k)) then return nil;
+   return true;
+  end;
+  if IsArray(a) then begin
+   if Length(a)<>Length(b) then return nil;
+   foreach i,v in a do if not self:equal(v,b[i]) then return nil;return true;
+  end;
+  if IsBinary(a) then begin
+   if Length(a)<>Length(b) then return nil;
+   for i:=0 to Length(a)-1 do if ExtractByte(a,i)<>ExtractByte(b,i) then return nil;return true;
+  end;
+  return a=b;
+ end,
+ spill:func(plan,date,task) begin
+  if not self:day(date) then self:error("checkpoint","invalid generated instance date");
+  local group:=nil;
+  foreach item in plan.spills do if item.date=date then group:=item;
+  if not group then begin group:={date:date,topics:[]};AddArraySlot(plan.spills,group);end;
+  AddArraySlot(group.topics,task);
+ end,
+ usedIDs:func() self:usedIDsOn(if self.codec.importTarget then self.codec.importTarget else GetStores()[0]),
+ usedIDsOn:func(store) begin
+  local ids:=[];local soup:=if store:HasSoup("To Do List") then store:GetSoup("To Do List") else nil;
+  if soup then begin local c:=soup:Query(nil);loop begin local e:=c:Entry();if not e then break;
+   foreach t in e.topics do if not SetContains(ids,t.unique) then AddArraySlot(ids,t.unique);c:Next();end;end;
+  return ids;
+ end,
+ idInUse:func(store,id) begin
+  if not store:HasSoup("To Do List") then return nil;
+  local c:=store:GetSoup("To Do List"):Query(nil);local n:=0;
+  loop begin
+   local e:=c:Entry();if not e then return nil;
+   foreach t in e.topics do if t.unique=id then return true;
+   c:Next();n:=n+1;if n mod 32=0 then GC();
+  end;
+ end,
+ allocateSpills:func(plan,reserved) begin
+  local used:=self:usedIDs();foreach id in reserved do if not SetContains(used,id) then AddArraySlot(used,id);
+  local next:=0;
+  // Ordinary instances are independent tasks. Reusing the template identity
+  // conflates an overdue carry with a newly completed occurrence on that day.
+  foreach spill in plan.spills do foreach task in spill.topics do begin
+   while SetContains(used,next) do next:=next+1;
+   if next>536870911 then self:error("instances","no free ordinary task identity");
+   task.unique:=next;task.source:=0;AddArraySlot(used,next);next:=next+1;
+  end;
+ end,
+ // Checkpoints are notice-day dates; recurrence rules use due-day dates.
+ // Persist every explicitly completed occurrence, and at most one pending
+ // carryover per template when several days were skipped.
+ align:func(topics,checkpointFrom,checkpointTo,plan) begin
+  local result:=TotalClone(topics);
+  foreach t in result do begin
+   local interval:=if t.repeatInfo.reminderInterval then t.repeatInfo.reminderInterval else 0;
+   local completed:=Clone(t.repeatDone);local keep:=[];
+   foreach date in completed do if date<checkpointTo then begin
+    local copy:=TotalClone(t);RemoveSlot(copy,'repeatInfo);RemoveSlot(copy,'repeatDone);copy.mtgDone:=true;
+    if interval>0 then copy.remindForDate:=date+interval;
+    self:spill(plan,date,copy);
+   end else AddArraySlot(keep,date);
+   t.repeatDone:=keep;
+   local due:=NextMeeting(checkpointFrom+interval,t.repeatInfo);
+   while due<>0 and due-interval<checkpointTo and SetContains(completed,due-interval) do
+    due:=NextMeeting(due+1440,t.repeatInfo);
+   if due<>0 and due-interval<checkpointTo then begin
+    local copy:=TotalClone(t);RemoveSlot(copy,'repeatInfo);RemoveSlot(copy,'repeatDone);copy.mtgDone:=nil;
+    if interval>0 then copy.remindForDate:=due;
+    self:spill(plan,checkpointTo,copy);
+   end;
+  end;return result;
+ end,
+ restore:func(entry,data) begin
+  local remove:=[];
+  foreach k,v in entry do if not SetContains('[_uniqueID,_modTime,_version],k) and not HasSlot(data,k) then AddArraySlot(remove,k);
+  foreach k in remove do RemoveSlot(entry,k);
+  foreach k,v in data do if not SetContains('[_uniqueID,_modTime,_version],k) then entry.(k):=v;
+  EntryChangeXmit(entry,'todo);
+ end,
+ roll:func(td,entry,after,before) begin
+  if EntryStore(entry):IsReadOnly() then return nil;
+  local supported:=EntryStore(entry)=GetStores()[0];
+  if supported then try self:entry(entry) onexception |evt.ex| do supported:=nil;
+  if not supported then return Perform(td,'|ubxRollSaved:UBX|,[entry,after,before]);
+  if not td:GetAppPreferences().toDoInternalStore and GetDefaultStore()<>GetStores()[0] then
+   return Perform(td,'|ubxRollSaved:UBX|,[entry,after,before]);
+  local checkpoint:=if IsInteger(entry.lastRollover) then entry.lastRollover else before;
+  if checkpoint>after then return true;
+  local plan:={spills:[]};local topics:=self:align(entry.topics,checkpoint,after,plan);
+  if checkpoint=after and Length(plan.spills)=0 then return true;
+  self:allocateSpills(plan,[]);
+  local original:=TotalClone(entry);local created:=[];local backups:=[];
+  try begin
+   foreach spill in plan.spills do begin
+    if Length(spill.topics)>0 then begin
+    local target:=self.codec.archive:day(spill.date);
+    if target then AddArraySlot(backups,{entry:target,data:TotalClone(target)})
+    else begin target:=td:GetToDoEntryDefaultStore(spill.date,GetStores()[0]).Entry;AddArraySlot(created,target);end;
+    local items:=Clone(target.topics);
+    foreach task in spill.topics do AddArraySlot(items,task);
+    target.topics:=items;target.needsSort:=true;EntryChangeXmit(target,'todo);
+    end;
+   end;
+   entry.topics:=topics;entry.lastRollover:=after;EntryChangeXmit(entry,'todo);
+  end onexception |evt.ex| do begin
+   local ex:=CurrentException();local failed:=nil;
+   foreach target in created do try EntryRemoveFromSoup(target) onexception |evt.ex| do failed:=true;
+   foreach backup in backups do try self:restore(backup.entry,backup.data) onexception |evt.ex| do failed:=true;
+   try self:restore(entry,original) onexception |evt.ex| do failed:=true;
+   if Visible(td) then try td:RedoTopics() onexception |evt.ex| do nil;
+   if failed then self:error("rollover","rollback incomplete; inspect tasks before retry");
+   Throw(ex.name,if IsString(ex.message) then ex.message else ex.data);
+  end;return true;
+ end,
+ prepare:func(records,definitions) begin
+  local node:=nil;
+  foreach item in records do if item.kind='todos and item.entry.date=0 then node:=item;
+  if not node then return nil;
+  local target:=self.codec.archive:day(0);local source:=node.entry;
+  if Length(source.topics)+(if target then Length(target.topics) else 0)>1024 then self:error("entry.topics","appended repeating container exceeds 1024 tasks");
+  if target then begin
+   self:entry(target);
+   // Appending templates may not overwrite target-side passive content.
+   foreach k,v in source do if not SetContains('[topics,lastRollover,needsSort,lastWidth,|archiveSource:UBX|],k) and
+    HasSlot(target,k) and not self:equal(v,target.(k)) then begin
+     if k<>'labels or not StrEqual(definitions.(v),GetFolderStr(target.labels)) then self:error("entry."&k,"conflicts with target repeating container");
+   end;
+  end;
+  local used:=self:usedIDs();
+  local incoming:=TotalClone(source.topics);local allocated:=[];local next:=0;
+  foreach t in incoming do begin
+   while SetContains(used,next) do next:=next+1;
+   if next>536870911 then self:error("entry.topics.unique","no free task identity");
+   t.unique:=next;t.source:=0;AddArraySlot(used,next);AddArraySlot(allocated,next);next:=next+1;
+  end;
+  local checkpoint:=if target then Max(source.lastRollover,target.lastRollover) else source.lastRollover;
+  local plan:={node:node.key,checkpoint:checkpoint,spills:[],allocated:allocated};
+  local old:=if target then self:align(target.topics,target.lastRollover,checkpoint,plan) else [];
+  foreach t in self:align(incoming,source.lastRollover,checkpoint,plan) do AddArraySlot(old,t);
+  plan.topics:=old;self:allocateSpills(plan,allocated);return plan;
+ end,
+ reservedIDs:func() begin
+  local entry:=self.codec.archive:day(0);local ids:=[];
+  if entry and IsArray(entry.topics) then foreach t in entry.topics do if IsInteger(t.unique) and not SetContains(ids,t.unique) then AddArraySlot(ids,t.unique);
+  return ids;
+ end
+});

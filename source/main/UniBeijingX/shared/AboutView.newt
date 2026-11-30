@@ -6,12 +6,12 @@ DefGlobalFn('ubxAboutPart,func(edition) begin
         app: '|UniBeijingXAbout:UBX|,
         text: "UniBeijingX",
         icon: ubxFontIcon,
-        version: "1.0.0",
+        version: "1.1.0",
         theForm: {
             _proto: protoFloatNGo,
             appSymbol: '|UniBeijingXAbout:UBX|,
             title: "About UniBeijingX",
-            version: "1.0.0",
+            version: "1.1.0",
             // Packed Roman fonts keep the About page independent of CJK aliases.
             viewFont: 12288,
             viewJustify: vjParentCenterH+vjParentCenterV,
@@ -20,7 +20,7 @@ DefGlobalFn('ubxAboutPart,func(edition) begin
                 {_proto:protoStaticText,viewBounds:{left:14,top:20,right:266,bottom:48},
                     viewFont:1067008,text:"UniBeijingX"},
                 {_proto:protoStaticText,viewBounds:{left:14,top:52,right:266,bottom:72},
-                    viewFont:12288,text:edition&" / Version 1.0.0"},
+                    viewFont:12288,text:edition&" / Version 1.1.0"},
                 {_proto:protoStaticText,viewBounds:{left:14,top:86,right:266,bottom:106},
                     viewFont:12288,text:"Developed by j10cc"},
                 {_proto:protoStaticText,viewBounds:{left:14,top:108,right:266,bottom:128},

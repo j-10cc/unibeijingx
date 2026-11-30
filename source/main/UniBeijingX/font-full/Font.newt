@@ -1,8 +1,11 @@
 fontPart := {
     contentModule: ubx52ContentProto,
     displayScheduler: "52r1-observers",
-    displayRevision: "5.2r2-display-dev15",
-    productVersion: "1.0.0",
+    displayRevision: "5.2r2-m5-style-preservation",
+    productVersion: "1.1.0",
+    contentStyleRevision:5,
+    fontVariant:'full,
+    packageRevision:12,
     app: '|UniBeijingX:UBX|,
     // Only the companion About form publishes an Extras icon.
     fontInfo: {
@@ -28,7 +31,9 @@ fontPart := {
             local code:=if HasSlot(failure,'error) then failure.error
                 else if IsFrame(failure.data) then failure.data.errorCode else failure.data;
             local observer:=GetGlobalVar('|ubxNamesContent:UBX|);
-            local phase:=if observer then observer.phase else 'fontSetup;
+            local activation:=GetGlobalVar('|ubxFontActivation:UBX|);
+            local phase:=if observer and observer.phase then observer.phase
+                else if activation then activation.phase else 'fontSetup;
             if not phase then phase:='observerSetup;
             local detail:=EnsureInternal({name:failure.name,code:code,phase:phase});
             if observer then begin
@@ -46,6 +51,7 @@ fontPart := {
         return result;
     end,
     activate: func(partFrame) begin
+        DefGlobalVar('|ubxFontActivation:UBX|,EnsureInternal({phase:'registry}));
         // Keep the ROM font prototype available for the package removal script.
         DefGlobalVar('|ubxFontPrototype:UBX|, fonts._proto);
         DefGlobalVar('|ubxFontPart:UBX|, partFrame);
@@ -80,6 +86,7 @@ fontPart := {
             fonts.(EnsureInternal(family)):=metadata;
         end;
         psfonts.(EnsureInternal('beijing)) := fonts.beijing;
+        GetGlobalVar('|ubxFontActivation:UBX|).phase:='preferences;
         local prefs := GetAppPrefs('|UniBeijingX:UBX|,
             {enabled: nil, savedFont: nil, notesEpoch: 0});
         if not prefs.enabled then prefs.savedFont := GetUserConfig('userFont);
@@ -97,12 +104,16 @@ fontPart := {
                 index+1024*GetFontSize(nextFont)+1048576*GetFontFace(nextFont));
             index:=index+1;
         end;
+        GetGlobalVar('|ubxFontActivation:UBX|).phase:='notesSetup;
         local notes := GetRoot().paperroll;
         if notes then SetValue(notes,EnsureInternal('ubxNotesEpoch), prefs.notesEpoch);
-        AddDelayedCall(partFrame.watchDates, nil, 750);
+        AddDelayedCall(partFrame.watchDates,nil,750);
+        GetGlobalVar('|ubxFontActivation:UBX|).phase:='contentSetup;
         partFrame.contentModule:installScript(partFrame.contentModule);
         nil;
+        GetGlobalVar('|ubxFontActivation:UBX|).phase:='remover;
         local r:=Clone(partFrame.removeScript);r.argFrame:=nil;
+        UndefGlobalVar('|ubxFontActivation:UBX|);
         EnsureInternal({removeScript:r});
     end,
     // Packed ROM fonts use the original Mac Roman repertoire. Keep those
@@ -161,7 +172,7 @@ fontPart := {
                 watcher:SetupIdle(500);
                 SetValue(dates,EnsureInternal('ubxDatesWatcher), watcher);
             end else
-                AddDelayedCall(part.watchDates, nil, 750);
+                AddDelayedCall(part.watchDates,nil,750);
         end;
     end,
     datesIdle: func() begin
@@ -177,8 +188,9 @@ fontPart := {
         return 500;
     end,
     applyNotesFont: func() begin
+        local part:=GetGlobalVar('|ubxFontPart:UBX|);
         local notes := GetRoot().paperroll;
-        if notes and notes.viewCObject and
+        if part and notes and notes.viewCObject and
                 HasSlot(notes, 'ubxNotesEpoch) then begin
             local queue := [notes];
             local i := 0;
@@ -201,7 +213,7 @@ fontPart := {
                         local rebound:=if IsFrame(view.viewFont) then Clone(view.viewFont) else
                             {face:GetFontFace(view.viewFont),size:GetFontSize(view.viewFont)};
                         rebound.family:=EnsureInternal('beijing);
-                        SetValue(view,EnsureInternal('viewFont),EnsureInternal(rebound));
+                        part.contentModule:setSlot(view,EnsureInternal('viewFont),EnsureInternal(rebound));
                         SetValue(view,EnsureInternal('ubxNotesFontEpoch), notes.ubxNotesEpoch);
                         view:Dirty();
                         changed := true;
@@ -250,7 +262,7 @@ fontPart := {
                             if not HasSlot(dates, 'ubxDatesChanged) then
                                 SetValue(dates,EnsureInternal('ubxDatesChanged), []);
                             AddArraySlot(dates.ubxDatesChanged, focused);
-                            SetValue(focused,EnsureInternal('viewFont),
+                            part.contentModule:setSlot(focused,EnsureInternal('viewFont),
                                 EnsureInternal({family:'beijing,size:GetFontSize(focused.viewFont),face:GetFontFace(focused.viewFont)}));
                             focused:Dirty();
                         end;
@@ -272,7 +284,7 @@ fontPart := {
                             if not HasSlot(dates, 'ubxDatesChanged) then
                                 SetValue(dates,EnsureInternal('ubxDatesChanged), []);
                             AddArraySlot(dates.ubxDatesChanged, view);
-                            SetValue(view,EnsureInternal('viewFont),
+                            part.contentModule:setSlot(view,EnsureInternal('viewFont),
                                 EnsureInternal({family:'beijing,size:GetFontSize(view.viewFont),face:GetFontFace(view.viewFont)}));
                             view:Dirty();
                             changed := true;
@@ -289,6 +301,7 @@ fontPart := {
         end;
     end,
     removeScript: func(removeFrame) begin
+        if GlobalVarExists('|ubxFontActivation:UBX|) then UndefGlobalVar('|ubxFontActivation:UBX|);
         local part:=GetGlobalVar('|ubxFontPart:UBX|);
         if not part then return nil;
         part.contentModule:removeScript(nil);
@@ -330,7 +343,7 @@ fontPart := {
             if HasSlot(dates, 'ubxDatesChanged) then begin
                 foreach view in dates.ubxDatesChanged do
                     if HasSlot(view, 'ubxDatesFontSaved) then begin
-                        SetValue(view,EnsureInternal('viewFont), view.ubxDatesFontSaved);
+                        part.contentModule:setSlot(view,EnsureInternal('viewFont), view.ubxDatesFontSaved);
                         RemoveSlot(view, 'ubxDatesFontSaved);
                     end;
                 RemoveSlot(dates, 'ubxDatesChanged);
@@ -354,7 +367,7 @@ fontPart := {
                 try begin
                     children := view:ChildViewFrames();
                     if HasSlot(view, 'ubxNamesFontSaved) then begin
-                        SetValue(view,EnsureInternal('viewFont), view.ubxNamesFontSaved);
+                        part.contentModule:setSlot(view,EnsureInternal('viewFont), view.ubxNamesFontSaved);
                         RemoveSlot(view, 'ubxNamesFontSaved);
                     end;
                 end onexception |evt.ex| do begin end;

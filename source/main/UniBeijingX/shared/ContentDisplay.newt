@@ -306,17 +306,62 @@ DefGlobalVar('ubx52DisplayProto,{
         end;
         return nil;
     end,
+    sameStyleValue:func(a,b,depth) begin
+        if a=b then return true;
+        if depth>12 or ClassOf(a)<>ClassOf(b) then return nil;
+        if IsArray(a) then begin
+            if Length(a)<>Length(b) then return nil;
+            foreach i,v in a do if not self:sameStyleValue(v,b[i],depth+1) then return nil;
+            return true;
+        end;
+        if IsFrame(a) then begin
+            if Length(a)<>Length(b) then return nil;
+            foreach k,v in a do if not HasSlot(b,k) or not self:sameStyleValue(v,b.(k),depth+1) then return nil;
+            return true;
+        end;
+        if IsBinary(a) then begin
+            if Length(a)<>Length(b) then return nil;
+            for i:=0 to Length(a)-1 do if ExtractByte(a,i)<>ExtractByte(b,i) then return nil;
+            return true;
+        end;return nil;
+    end,
+    nativeParagraphStyles:func(styles) begin
+        if not IsArray(styles) or Length(styles) mod 2<>0 then return styles;
+        local result:=nil;
+        for i:=1 to Length(styles)-1 by 2 do begin
+            local f:=styles[i];
+            if IsFrame(f) and f.family='beijing and IsSymbol(f.ubxRomanFamily) then begin
+                if not result then result:=Clone(styles);
+                result[i]:=self:romanFont({family:f.ubxRomanFamily,size:GetFontSize(f),face:GetFontFace(f)});
+            end;
+        end;return if result then result else styles;
+    end,
     rememberDisplay:func(view,slot,value) begin
         local record:=nil;
         foreach c in self.changes do if c.view=view and c.slot=slot then record:=c;
         if record then begin
-            if view.(slot)<>record.replacement then begin record.original:=view.(slot);record.own:=HasSlot(view,slot);end;
+            if view.(slot)<>record.replacement or (slot='styles and
+                not self:sameStyleValue(view.(slot),record.styleReplacement,0)) then begin
+                record.original:=if slot='styles then TotalClone(self:nativeParagraphStyles(view.(slot))) else view.(slot);
+                record.own:=HasSlot(view,slot);
+            end;
             record.replacement:=value;record.display:=true;
         end else AddArraySlot(self.changes,{view:view,slot:EnsureInternal(slot),own:HasSlot(view,slot),
             original:view.(slot),replacement:value,display:true});
-        // Native quick-entry filters must not receive a second text assignment
-        // merely because their renderer's font changed. Keep text and selection.
-        SetValue(view,EnsureInternal(slot),value);view:Dirty();
+        if slot='styles then begin
+            // A native editor can mutate this very array in place. Keep an
+            // independent value snapshot, not a second reference to the array.
+            if not record then record:=self.changes[Length(self.changes)-1];
+            record.styleReplacement:=TotalClone(value);
+        end;
+        // Native Names auxiliary paragraphs cache their glyphs even after a
+        // font change. Rebind their identical rich text too; keep the native
+        // date quick-entry filters on the existing single-assignment path.
+        if slot='viewFont and view.viewCObject and view.viewClass mod 65536=81 and
+            (ParaContainsInk(view) or (self:namesScope(view) and not self:nativeDateField(view))) then
+            self:setSlot(view,EnsureInternal(slot),value)
+        else SetValue(view,EnsureInternal(slot),value);
+        view:Dirty();
     end,
     fontSlot:func(view,slot) begin
         if not view or not view.viewCObject then return nil;
@@ -430,7 +475,7 @@ DefGlobalVar('ubx52DisplayProto,{
         if not IsArray(styles) or Length(styles) mod 2<>0 then return nil;
         local result:=nil;
         if IsString(text) then begin
-            local runs:=[];local offset:=0;local changed:=nil;
+            local runs:=Clone(styles);SetLength(runs,0);local offset:=0;local changed:=nil;
             local part:=GetGlobalVar('|ubxFontPart:UBX|);
             for index:=0 to Length(styles)-2 by 2 do begin
                 local count:=styles[index];local original:=styles[index+1];
@@ -481,6 +526,12 @@ DefGlobalVar('ubx52DisplayProto,{
                             if IsArray(view.styles) and Length(view.styles)>0 then begin
                                 local styles:=self:runFonts(view.styles,view.text);
                                 if styles then self:rememberDisplay(view,'styles,styles);
+                                // Native single-line date/phone-style inputs
+                                // retain ink runs but draw glyphs with their
+                                // default font. Runs alone leave CJK as boxes.
+                                if view.textFlags and view.textFlags mod 16>=8 and
+                                    GetGlobalVar('|ubxFontPart:UBX|):containsChinese(view.text) then
+                                    self:fontSlot(view,'viewFont);
                             end else if GetGlobalVar('|ubxFontPart:UBX|):containsChinese(view.text) and
                                 (not view.textFlags or view.textFlags mod 16<8) then begin
                                 // Fresh Notes paragraphs have no explicit run
@@ -1128,10 +1179,19 @@ DefGlobalVar('ubx52DisplayProto,{
         // equivalent heap descriptor here avoids reintroducing ROM-only fonts.
         if keepBase and change.display and (change.slot='viewFont or change.slot='entryFont) and
             now=change.replacement and self:descriptor(change.original) then return nil;
-        local value:=self:restoredValue(now,change.original,change.replacement,0);
+        // Paragraph views can reuse a context across closes. Even an unchanged
+        // replacement array may now be the native editor's saved content. Undo
+        // only our font descriptors, never restore an old whole-array snapshot.
+        local value:=if change.slot='styles and change.display then self:nativeParagraphStyles(now)
+            else self:restoredValue(now,change.original,change.replacement,0);
         if value<>now then begin
             if view.viewCObject and change.configValue then self:setSlot(view,change.slot,value)
-            else if view.viewCObject and change.display then begin SetValue(view,change.slot,value);view:Dirty();end
+            else if view.viewCObject and change.display then begin
+                if change.slot='viewFont and view.viewClass mod 65536=81 and
+                    (ParaContainsInk(view) or (self:namesScope(view) and not self:nativeDateField(view))) then self:setSlot(view,change.slot,value)
+                else SetValue(view,change.slot,value);
+                view:Dirty();
+            end
             else if view.viewCObject then self:setSlot(view,change.slot,value)
             else view.(change.slot):=value;
             if not change.own and value=change.original then RemoveSlot(view,change.slot);

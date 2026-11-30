@@ -1,0 +1,56 @@
+// Package-resident callbacks need safe removal so RemoveScript cannot
+// stop before restoring application hooks. Recover only this project's saved
+// hooks when the installed callback is unavailable or belongs to that old part.
+// No soup records or user editor values are changed by this migration.
+DefGlobalVar('ubxLifecycleProto,{
+ count:0,owner:nil,
+ own:func(frame,key) begin
+  try if IsFrame(frame) and HasSlot(frame,key) then return frame.(key)
+  onexception |evt.ex| do nil;return nil;
+ end,
+ restore:func(frame,key,saved,args) begin
+  if not IsFrame(frame) then return nil;local original:=self:own(frame,saved);
+  if not IsFunction(original) or original.numArgs mod 65536<>args then return nil;
+  local replace:=nil;
+  try begin
+   local current:=frame.(key);
+   if IsFunction(current) then begin
+    local arity:=current.numArgs;
+    if self.owner and ObjectPkgRef(current)=self.owner then replace:=true;
+   end;
+  end onexception |evt.ex| do begin
+   local e:=CurrentException();if e.error=-48221 then replace:=true else Rethrow();
+  end;
+  if replace then begin frame.(EnsureInternal(key)):=original;RemoveSlot(frame,saved);self.count:=self.count+1;end;
+ end,
+ quietIdle:func() 0,
+ repair:func(old) begin
+  if not IsFrame(old) then return 0;
+  try self.owner:=ObjectPkgRef(old.removeScript) onexception |evt.ex| do self.owner:=nil;
+  local notifications:=self:own(old,'notifications);local watcher:=self:own(notifications,'watcher);
+  if IsFrame(watcher) then begin
+   local idle:=Clone(self.quietIdle);idle.argFrame:=nil;watcher.ViewIdleScript:=TotalClone(idle);
+   if watcher.viewCObject then begin watcher:SetupIdle(0);watcher:Close();end;
+   self.count:=self.count+1;
+  end;
+  local cf:=GetRoot().cardfile;local cal:=GetRoot().calendar;
+  self:restore(cf,'AddBdayToCalendar,'|ubxNamesAddSaved:UBX|,4);
+  self:restore(cf,'RemoveBdayFromCalendar,'|ubxNamesRemoveSaved:UBX|,1);
+  self:restore(cf,'RememberedClose,'|ubxNamesCloseSaved:UBX|,1);
+  self:restore(cal,'OpenMeetingSlip,'|ubxOpenMeetingSaved:UBX|,3);
+  self:restore(cal,'GetToDo,'|ubxGetTodoSaved:UBX|,0);
+  self:restore(cal,'ShowToDoList,'|ubxShowTodoSaved:UBX|,1);
+  self:restore(cal,'DisplayDate,'|ubxDisplayTodoSaved:UBX|,2);
+  local dates:=self:own(old,'datesEditor);local views:=self:own(dates,'views);
+  if IsArray(views) then foreach view in views do self:restore(view,'UpdateTime,'|ubxUpdateTimeSaved:UBX|,0);
+  local todo:=self:own(old,'todoEditor);local target:=self:own(todo,'target);local picker:=self:own(todo,'pickerTarget);
+  self:restore(self:own(todo,'list),'ToggleTopic,'|ubxToggleSaved:UBX|,1);
+  self:restore(target,'UpdateReminderSpec,'|ubxReminderSaved:UBX|,0);
+  self:restore(target,'UpdateFrequency,'|ubxFrequencySaved:UBX|,0);
+  self:restore(target,'UpdateText,'|ubxTextSaved:UBX|,0);
+  self:restore(picker,'LabelActionScript,'|ubxPickerSaved:UBX|,1);
+  local rolls:=self:own(todo,'rollProtos);
+  if IsArray(rolls) then foreach item in rolls do self:restore(item.shim,'RollRepeatOver,'|ubxRollSaved:UBX|,3);
+  return self.count;
+ end
+});

@@ -1,0 +1,193 @@
+// Standard file import: validate the complete file, clear affected apps, import.
+// No version database, source markers or incremental update protocol.
+DefGlobalVar('ubxReplacementProto,{
+ codec:nil,
+ error:func(s) Throw('|evt.ex.msg|,"Replace import: "&s),
+ // Resolve the two configured owner roles once per replacement. The
+ // stock fallback is the oldest internal owner worksite, ordered by ID.
+ owners:func() begin
+  local result:=[];local configuredWorksite:=nil;
+  foreach key in '[currentPersona,currentEmporium] do begin
+   local ref:=GetUserConfig(key);local card:=nil;
+   if ref then try begin
+    card:=if IsEntryAlias(ref) then ResolveEntryAlias(ref) else if IsSoupEntry(ref) then ref else nil;
+   end onexception |evt.ex| do nil;
+   if card then begin
+    AddArraySlot(result,card);
+    if key='currentEmporium then configuredWorksite:=true;
+   end;
+  end;
+  if not configuredWorksite and GetStores()[0]:HasSoup("Names") then begin
+   local c:=GetStores()[0]:GetSoup("Names"):Query({indexPath:'_uniqueID});local n:=0;
+   loop begin local e:=c:Entry();if not e then break;
+    if e.class='worksite and e.labels='_ownerNames then begin AddArraySlot(result,e);break;end;
+    c:Next();n:=n+1;if n mod 8=0 then GC();
+   end;
+  end;
+  return result;
+ end,
+ protected:func(e,cards) begin
+  foreach card in cards do if IsSameEntry(card,e) then return true;
+  return nil;
+ end,
+ entries:func(kinds) begin
+  local entries:=[];local cards:=if SetContains(kinds,'names) then self:owners() else [];
+  foreach kind in kinds do foreach soup in self.codec.bridge:soups(kind) do begin
+   local c:=GetUnionSoup(soup):Query(nil);
+   loop begin local e:=c:Entry();if not e then break;
+    if kind<>'names or not self:protected(e,cards) then begin
+     if EntryStore(e):IsReadOnly() then self:error("target contains read-only user records");
+     AddArraySlot(entries,{entry:e,soup:soup,kind:kind});
+    end;c:Next();
+   end;
+  end;return entries;
+ end,
+ prepareFile:func(r) begin
+  if r.replacementConfirmed<>true then self:error("clearing warning must be confirmed before import");
+  if r.kind<>'notes or r.action<>'import then self:error("Use VCF/ICS through Dock Import");
+  local kinds:=[r.kind];
+  if not IsString(r.name) or StrLen(r.name)>255 or not IsBinary(r.bytes) or IsString(r.bytes) then self:error("filename/bytes required");
+  self.codec:noteEntry(r.bytes,r.name);
+  return kinds;
+ end,
+ prepare:func(r) begin
+  local kinds:=[];
+  kinds:=self:prepareFile(r);
+  if not IsArray(r.clearKinds) or Length(r.clearKinds)<>Length(kinds) then self:error("confirmed application scope differs from file");
+  foreach k in kinds do if not SetContains(r.clearKinds,k) then self:error("unconfirmed linked application");
+  self:entries(kinds);return kinds;
+ end,
+ importFile:func(f) begin
+  if f.action='import and f.kind='notes then begin
+   local e:=self.codec:importNote(f.bytes,f.name);return {ok:true,refs:[self.codec.pim:reference("Notes",e,nil)],count:1};
+  end;
+  self:error("Use VCF/ICS through Dock Import");
+ end,
+ alive:func(item) begin
+  local c:=GetUnionSoup(item.soup):Query(nil);
+  loop begin local e:=c:Entry();if not e then break;
+   if IsSameEntry(e,item.entry) then return true;c:Next();
+  end;return nil;
+ end,
+ unlinkDates:func(entries) begin
+  local c:=GetUnionSoup("Names"):Query(nil);
+  loop begin local card:=c:Entry();if not card then break;
+   foreach slot in '[bdayEvent,anniversaryEvent] do if card.(slot) then begin
+    local linked:=ResolveEntryAlias(card.(slot));local removing:=nil;
+    foreach item in entries do if item.kind='dates and linked and IsSameEntry(linked,item.entry) then removing:=true;
+    if removing then begin
+     if EntryStore(card):IsReadOnly() then self:error("read-only card points to a removed annual event");
+    end;
+   end;c:Next();
+  end;
+ end,
+ // Clear at most one small batch per Dock event. The read-only passes
+ // finish before any deletion, and the host yields between batches.
+ clearPlan:func(kinds) self:clearPlanOn(kinds,GetDefaultStore()),
+ clearPlanOn:func(kinds,store) begin
+  local root:=GetRoot();
+  if root.paperroll.viewCObject or root.cardfile.viewCObject or root.calendar.viewCObject then self.codec.bridge:willWrite();
+  if root.paperroll.viewCObject then root.paperroll:Close();
+  if root.cardfile.viewCObject then root.cardfile:Close();
+  if root.calendar.viewCObject then root.calendar:Close();
+  local targets:=[];
+  foreach kind in kinds do foreach soup in self.codec.bridge:soups(kind) do AddArraySlot(targets,{kind:kind,soup:soup});
+  return {targets:targets,store:store,owners:if SetContains(kinds,'names) then self:owners() else [],
+          dates:SetContains(kinds,'dates),phase:'scan,index:0,cursor:nil,count:0,lastID:nil,lastStore:nil};
+ end,
+ clearLinks:func(h,card,mutate) begin
+  foreach slot in '[bdayEvent,anniversaryEvent] do if card.(slot) then begin
+   local linked:=ResolveEntryAlias(card.(slot));
+   if linked and EntryStore(linked):GetSignature()=h.store:GetSignature() then begin
+    local store:=EntryStore(card);
+    if store:GetSignature()<>h.store:GetSignature() then self:error("A card on another store links to a target event; no cross-store deletion.");
+    if store:IsReadOnly() then self:error("read-only card points to a removed annual event");
+    if mutate then begin self.codec.bridge:willWrite();h.mutated:=true;card.(slot):=nil;EntryChange(card);end;
+   end;
+  end;
+ end,
+ clearBatch:func(h) begin
+  local budget:=12;
+  while budget>0 do begin
+   if h.phase='scan or h.phase='scanLinks or h.phase='unlink then begin
+    if h.phase='scan and h.index=Length(h.targets) then begin
+     h.phase:=if h.dates then 'scanLinks else 'remove;h.index:=0;
+    end else begin
+     local target:=if h.phase='scan then h.targets[h.index] else {kind:'names,soup:"Names"};
+     if not h.cursor then begin
+      local soup:=if h.phase<>'scan then GetUnionSoup("Names") else if h.store:HasSoup(target.soup) then h.store:GetSoup(target.soup) else nil;
+      if soup then h.cursor:=soup:Query(nil);
+     end;
+     local e:=if h.cursor then h.cursor:Entry() else nil;
+     if e then begin
+      if h.phase='scan then begin
+       if not self:protected(e,h.owners) and EntryStore(e):IsReadOnly() then self:error("target contains read-only user records");
+      end else self:clearLinks(h,e,h.phase='unlink);
+      h.cursor:Next();budget:=budget-1;
+     end else begin
+      h.cursor:=nil;
+      if h.phase='scan then h.index:=h.index+1
+      else h.phase:=if h.phase='scanLinks then 'unlink else 'remove;
+     end;
+    end;
+   end else begin
+    if h.index=Length(h.targets) then begin
+     self.codec.bridge:willWrite();
+     GetRoot().calendar:initializeAlarms();SetNextAlarm();
+     return {ok:true,cleared:h.count,clearMutated:h.mutated};
+    end;
+    local target:=h.targets[h.index];
+    local c:=if h.store:HasSoup(target.soup) then h.store:GetSoup(target.soup):Query(nil) else nil;
+    local e:=if c then c:Entry() else nil;
+    while e and target.kind='names and self:protected(e,h.owners) do begin c:Next();e:=c:Entry();end;
+    if not e then begin h.index:=h.index+1;h.lastID:=nil;h.lastStore:=nil;end
+    else begin
+     local store:=EntryStore(e);local id:=e._uniqueID;local signature:=store:GetSignature();
+     if id=h.lastID and signature=h.lastStore then self:error("native removal did not advance");
+     if store:IsReadOnly() then self:error("target became read-only");
+     h.lastID:=id;h.lastStore:=signature;
+     self.codec.bridge:willWrite();
+     h.mutated:=true;
+     if target.kind='names then foreach slot in '[bdayEvent,anniversaryEvent] do if e.(slot) then begin
+      local linked:=self.codec.namesLinks:linkedEvent(e.(slot));
+      if linked and EntryStore(linked):GetSignature()=signature then self.codec.namesLinks:removeLink(e,slot);
+     end;
+     if target.kind='dates then GetRoot().calendar:CarefulRemove(e,'calendarAPI)
+     else EntryRemoveFromSoupXmit(e,if target.kind='notes then 'paperroll else if target.kind='names then 'cardfile else 'todo);
+     h.count:=h.count+1;budget:=budget-1;
+    end;
+   end;
+  end;
+  return {ok:true,pendingClear:true,cleared:h.count,clearMutated:h.mutated};
+ end,
+ clear:func(kinds) begin
+  local entries:=self:entries(kinds);self:unlinkDates(entries);
+  self.codec.bridge:willWrite();
+  // Save/close live editors before collecting the final deletion set.
+  if GetRoot().paperroll.viewCObject then GetRoot().paperroll:Close();
+  if GetRoot().cardfile.viewCObject then GetRoot().cardfile:Close();
+  if GetRoot().calendar.viewCObject then GetRoot().calendar:Close();
+  entries:=self:entries(kinds);self:unlinkDates(entries);
+  // Remove dependent annual links by alias. Never delete another card by name.
+  if SetContains(kinds,'names) then foreach item in entries do if item.kind='names then
+   foreach slot in '[bdayEvent,anniversaryEvent] do if item.entry.(slot) then self.codec.namesLinks:removeLink(item.entry,slot);
+  if SetContains(kinds,'dates) then begin
+   local c:=GetUnionSoup("Names"):Query(nil);
+   loop begin local card:=c:Entry();if not card then break;
+    foreach slot in '[bdayEvent,anniversaryEvent] do if card.(slot) then begin
+     local linked:=ResolveEntryAlias(card.(slot));local removing:=nil;
+     foreach item in entries do if item.kind='dates and linked and IsSameEntry(linked,item.entry) then removing:=true;
+     if removing then begin card.(slot):=nil;EntryChange(card);end;
+    end;c:Next();
+   end;
+  end;
+  foreach item in entries do if self:alive(item) then begin
+   if item.kind='dates then GetRoot().calendar:CarefulRemove(item.entry,'calendarAPI)
+   else EntryRemoveFromSoupXmit(item.entry,if item.kind='notes then 'paperroll else if item.kind='names then 'cardfile else 'todo);
+  end;
+  if SetContains(kinds,'dates) or SetContains(kinds,'names) or SetContains(kinds,'todos) then begin
+   GetRoot().calendar:initializeAlarms();SetNextAlarm();
+  end;
+  return Length(entries);
+ end
+});

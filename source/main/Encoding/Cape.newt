@@ -1,0 +1,550 @@
+// Optional integration with the fixed Newt's Cape 2.0rX-2 / Encoding 1.0c2
+// interface. HTTP, HTML parsing, field editing and submission remain native.
+DefGlobalVar('ubxCapeProto,{
+ installed:nil,bodySpecs:nil,bookApp:nil,protos:nil,endpoint:nil,originalEndpoint:nil,originalForm:nil,
+ lower:func(s) begin
+  local out:=MakeBinary((StrLen(s)+1)*2,'string);
+  for i:=0 to StrLen(s)-1 do begin local n:=Ord(s[i]);StuffUniChar(out,i*2,Chr(if n>=65 and n<=90 then n+32 else n));end;
+  StuffUniChar(out,StrLen(s)*2,Chr(0));return out;
+ end,
+ trim:func(s) begin
+  local a:=0;local b:=StrLen(s);while a<b and Ord(s[a])<=32 do a:=a+1;
+  while b>a and Ord(s[b-1])<=32 do b:=b-1;return SubStr(s,a,b-a);
+ end,
+ // Scope the cell's default text alignment without changing an outer CENTER.
+ // Newt's Cape 2.0 flattens table content into its surrounding paragraph scope.
+ // A standard DIV inside an otherwise unspecified TD supplies the missing cell
+ // boundary. Explicit TD/TR alignments and nested CENTER/P/DIV remain native.
+ htmlAlign:func(tag) begin
+  local value:=nil;try value:=self:attribute(tag,"align") onexception |evt.ex| do return nil;
+  if value and (StrEqual(value,"left") or StrEqual(value,"center") or StrEqual(value,"right") or StrEqual(value,"justify")) then return value;
+  return nil;
+ end,
+ alignTables:func(source) self:alignChunk(source,{tables:[],raw:nil,comment:nil}),
+ alignChunk:func(source,state) begin
+  if not IsString(source) or StrLen(source)=0 then return source;
+  local size:=StrLen(source);local at:=0;local copied:=0;local out:="";local tables:=state.tables;local changed:=nil;local raw:=state.raw;local comment:=state.comment;
+  while at<size do begin
+   if comment then begin
+    local endComment:=StrPos(source,"-->",at);if endComment=nil then break;comment:=nil;at:=endComment+3;
+   end;
+   local start:=StrPos(source,"<",at);if start=nil then break;
+   if not raw and StrEqual(SubStr(source,start,4),"<!--") then begin
+    local stop:=StrPos(source,"-->",start+4);if stop=nil then begin comment:=true;break;end;at:=stop+3;
+   end else begin
+    local stop:=self:tagEnd(source,start+1);if stop=nil then break;
+    local p:=start+1;local ending:=nil;
+    if p<stop and source[p]=$/ then begin ending:=true;p:=p+1;end;
+    local first:=p;
+    while p<stop and Ord(source[p])>32 and source[p]<>$/ and source[p]<>$> do p:=p+1;
+    local name:=self:lower(SubStr(source,first,p-first));
+    local attrs:=SubStr(source,p,stop-p);
+    if raw then begin
+     if ending and StrEqual(name,raw) then raw:=nil;
+    end else if not ending and (StrEqual(name,"script") or StrEqual(name,"style") or StrEqual(name,"textarea") or StrEqual(name,"title") or StrEqual(name,"xmp")) then raw:=name
+    else begin
+     local current:=if Length(tables)>0 then tables[Length(tables)-1] else nil;
+     // Close our scope at both explicit and HTML's optional cell boundaries.
+     local boundary:=current and (StrEqual(name,"td") or StrEqual(name,"th") or StrEqual(name,"tr") or
+       (ending and (StrEqual(name,"table") or StrEqual(name,"tbody") or StrEqual(name,"thead") or StrEqual(name,"tfoot"))));
+     if boundary and current.wrapped then begin
+      out:=out&SubStr(source,copied,start-copied)&"</div>";copied:=start;current.wrapped:=nil;changed:=true;
+     end;
+     if StrEqual(name,"table") then begin
+      if ending then begin
+       if Length(tables)>0 then SetLength(tables,Length(tables)-1);
+      end else AddArraySlot(tables,{row:nil,group:nil,wrapped:nil});
+     end else if current then begin
+      if StrEqual(name,"tbody") or StrEqual(name,"thead") or StrEqual(name,"tfoot") then begin
+       current.row:=nil;current.group:=if ending then nil else self:htmlAlign(attrs);
+      end else if StrEqual(name,"tr") then current.row:=if ending then nil else self:htmlAlign(attrs)
+      else if StrEqual(name,"td") and not ending and self:htmlAlign(attrs)=nil then begin
+       local align:=if current.row then current.row else if current.group then current.group else "left";
+       // Added ALIGN also makes this transformation idempotent for saved cache
+       // content. No private marker or executable markup is introduced.
+       out:=out&SubStr(source,copied,stop-copied)&" align=\""&align&"\"><div align=\""&align&"\">";
+       copied:=stop+1;current.wrapped:=true;changed:=true;
+      end;
+     end;
+    end;
+    at:=stop+1;
+   end;
+  end;
+  state.raw:=raw;state.comment:=comment;
+  if not changed then return source;
+  out:=out&SubStr(source,copied,size-copied);
+  // Preserve a VBO's requested storage target, as with the receive decoder.
+  return GetGlobalVar('|ubxEncoding:UBX|):placeResult(out,if IsVBO(source) then GetVBOStore(source) else nil);
+ end,
+ startHTML:func() begin
+  // The first addHTML call can enter here after transforming its first line.
+  if not self.|ubxAlignStarting:UBX| then self.(EnsureInternal('|ubxAlignState:UBX|)):={tables:[],raw:nil,comment:nil};
+  return Perform(self,'|ubxStartHTMLSaved:UBX|,[]);
+ end,
+ addHTML:func(line,options) begin
+  local g:=GetGlobalVar('|ubxEncoding:UBX|);local active:=g and g.cape and IsFrame(self.parsingFrame) and IsFunction(self.parsingFrame.TD) and IsString(line);
+  if active then begin
+   if not self.parseJob or not self.|ubxAlignState:UBX| then self.(EnsureInternal('|ubxAlignState:UBX|)):={tables:[],raw:nil,comment:nil};
+   self.(EnsureInternal('|ubxAlignStarting:UBX|)):=not self.parseJob;
+   local normalized:=g.cape:alignChunk(line,self.|ubxAlignState:UBX|);
+   // ProcessLine consumes this shared buffer in place. Keep the same object
+   // so parseProgress observes the consumed prefix instead of replaying it.
+   if normalized<>line then StrMunger(line,0,StrLen(line),normalized,0,StrLen(normalized));
+  end;
+  local result;
+  try result:=Perform(self,'|ubxAddHTMLSaved:UBX|,[line,options])
+  onexception |evt.ex| do begin self.|ubxAlignStarting:UBX|:=nil;Rethrow();end;
+  self.|ubxAlignStarting:UBX|:=nil;return result;
+ end,
+ attachAlignment:func(app) begin
+  if app.startHTML=self.startHTML and app.addHTML=self.addHTML then return true;
+  if not IsFunction(app.startHTML) or app.startHTML.numArgs mod 65536<>0 or not IsFunction(app.addHTML) or app.addHTML.numArgs mod 65536<>2 or not IsFrame(app.parsingFrame) or not IsFunction(app.parsingFrame.TD) then return nil;
+  app.(EnsureInternal('|ubxStartHTMLSaved:UBX|)):=app.startHTML;app.startHTML:=self.startHTML;
+  app.(EnsureInternal('|ubxAddHTMLSaved:UBX|)):=app.addHTML;app.addHTML:=self.addHTML;return true;
+ end,
+ attribute:func(s,wanted) begin
+  if not IsString(s) then return nil;
+  local at:=0;local size:=StrLen(s);local found:=nil;
+  while at<size do begin
+   while at<size and (Ord(s[at])<=32 or s[at]=$; or s[at]=$< or s[at]=$>) do at:=at+1;
+   local start:=at;
+   while at<size and Ord(s[at])>32 and s[at]<>$= and s[at]<>$; and s[at]<>$< and s[at]<>$> do at:=at+1;
+   local key:=self:lower(SubStr(s,start,at-start));
+   while at<size and Ord(s[at])<=32 do at:=at+1;
+   if at<size and s[at]=$= then begin
+    at:=at+1;while at<size and Ord(s[at])<=32 do at:=at+1;
+    local quote:=nil;if at<size and (s[at]=$\" or s[at]=$') then begin quote:=s[at];at:=at+1;end;
+    start:=at;
+    while at<size and (if quote then s[at]<>quote else Ord(s[at])>32 and s[at]<>$; and s[at]<>$>) do at:=at+1;
+    local value:=SubStr(s,start,at-start);
+    if StrEqual(key,wanted) then begin
+     if (quote and at=size) or StrLen(value)=0 then Throw('|evt.ex.msg|,"GB2312: invalid charset value");
+     value:=self:lower(self:trim(value));
+     if found and not StrEqual(found,value) then Throw('|evt.ex.msg|,"GB2312: conflicting charset attributes");found:=value;
+    end;
+    if quote and at<size then at:=at+1;
+   end else begin
+    if StrEqual(key,wanted) then Throw('|evt.ex.msg|,"GB2312: missing charset value");
+    if at=start then at:=at+1;
+   end;
+  end;return found;
+ end,
+ charset:func(s) self:attribute(s,"charset"),
+ isGB:func(name) IsString(name) and (StrEqual(name,"gb2312") or StrEqual(name,"euc-cn")),
+ tagEnd:func(s,at) begin
+  local quote:=nil;
+  while at<StrLen(s) do begin
+   local ch:=s[at];if quote then begin if ch=quote then quote:=nil;end
+   else if ch=$\" or ch=$' then quote:=ch else if ch=$> then return at;
+   at:=at+1;
+  end;return nil;
+ end,
+ metadata:func(bytes) begin
+  local text:=self:lower(self:latin1(bytes));local at:=0;local inHead:=true;local raw:=nil;local result:={meta:nil,metaConflict:nil,formError:nil,formCharsets:[]};
+  loop begin
+   local start:=StrPos(text,"<",at);if start=nil then break;
+   if raw then begin
+    // Raw text ends only at its matching closing tag. Quotes and apparent
+    // tags inside script/style/textarea/title are not HTML declarations.
+    local ending:="</"&raw;local close:=StrPos(text,ending,start);
+    if close=nil then break;local after:=close+StrLen(ending);
+    if after<StrLen(text) and (Ord(text[after])<=32 or text[after]=$> or text[after]=$/) then begin
+     local stop:=self:tagEnd(text,after);if stop=nil then break;raw:=nil;at:=stop+1;
+    end else at:=after;
+   end else if StrEqual(SubStr(text,start,4),"<!--") then begin
+    local stop:=StrPos(text,"-->",start+4);if stop=nil then break;at:=stop+3;
+   end else begin
+    local stop:=self:tagEnd(text,start+1);if stop=nil then break;
+    local p:=start+1;local closing:=nil;if p<stop and text[p]=$/ then begin closing:=true;p:=p+1;end;
+    local first:=p;while p<stop and Ord(text[p])>32 and text[p]<>$> and text[p]<>$/ do p:=p+1;
+    local name:=(if closing then "/" else "")&SubStr(text,first,p-first);local tag:=SubStr(text,p,stop-p);
+    if StrEqual(name,"plaintext") then break;
+    if StrEqual(name,"script") or StrEqual(name,"style") or StrEqual(name,"textarea") or
+     StrEqual(name,"title") or StrEqual(name,"xmp") or StrEqual(name,"iframe") or
+     StrEqual(name,"noembed") or StrEqual(name,"noframes") then raw:=name;
+    if StrEqual(name,"/head") or StrEqual(name,"body") then inHead:=nil;
+    if inHead and start<8192 and StrEqual(name,"meta") then begin
+     local value:=self:attribute(tag,"charset");
+     if not value then begin
+      local equiv:=self:attribute(tag,"http-equiv");
+      if equiv and StrEqual(equiv,"content-type") then value:=self:charset(self:attribute(tag,"content"));
+     end;
+     if value then begin if result.meta and not StrEqual(result.meta,value) then result.metaConflict:=true;result.meta:=value;end;
+    end;
+    if StrEqual(name,"form") then begin
+     local value:=self:attribute(tag,"accept-charset");
+     if value then AddArraySlot(result.formCharsets,value);
+     if value and not self:isGB(value) then result.formError:="GB2312: unsupported form accept-charset "&value;
+    end;at:=stop+1;
+   end;
+  end;return result;
+ end,
+ definition:func(name) begin
+  local n:=self.endpoint.NTE;
+  if StrEqual(name,"us-ascii") or StrEqual(name,"ascii") then return {classSymbol:'ascii};
+  if StrEqual(name,"iso-8859-1") or StrEqual(name,"iso88591") or StrEqual(name,"latin1") then return {classSymbol:'ISO88591};
+  if self:isGB(name) then return n:getNTEncoding('|gb2312:UBX|);
+  local result:=n:GetPrefsNTEncoding({encodingSymbol:Intern(name)},nil);
+  if not result then Throw('|evt.ex.msg|,"GB2312: unsupported charset "&name);return result;
+ end,
+ latin1:func(bytes) begin
+  local out:=MakeBinary((Length(bytes)+1)*2,'string);
+  for i:=0 to Length(bytes)-1 do StuffUniChar(out,i*2,Chr(ExtractByte(bytes,i)));
+  StuffUniChar(out,Length(bytes)*2,Chr(0));return out;
+ end,
+ decodeBody:func(bytes,d,store,n) begin
+  local g:=GetGlobalVar('|ubxEncoding:UBX|);store:=g:targetStore({store:store});
+  if not d or d.classSymbol='ISO88591 or d.classSymbol='ascii then begin
+   if d and d.classSymbol='ascii then for i:=0 to Length(bytes)-1 do if ExtractByte(bytes,i)>127 then Throw('|evt.ex.msg|,"ASCII: invalid byte at offset "&i);
+   return g:placeResult(self:latin1(bytes),store);
+  end;
+  if d.classSymbol<>'gb2312 and d.classSymbol<>'|euc-cn| then return n:code2uni(bytes,d,{store:store});
+  // Bound each temporary decode to 1024 input bytes. The HTML parser still
+  // receives the complete body; a body is never accepted with pending bytes.
+  local out:="";local at:=0;local size:=Length(bytes);
+  loop begin
+   local count:=Min(1024,size-at);local more:=at+count<size;
+   local text:=n:code2uni(bytes,d,{offset:at,count:count,more:more,store:store});
+   if not IsString(text) then Throw('|evt.ex.msg|,"GB2312: missing decoder result");
+   out:=out&text;at:=at+count;if not more then break;
+  end;
+  return GetGlobalVar('|ubxEncoding:UBX|):placeResult(out,store);
+ end,
+ failHTTP:func(ep,error) begin
+  self.lastError:="GB2312: page rejected. "&(if IsString(error.message) then error.message else "Invalid bytes, charset or allocation target.");
+  self.pageEncoding:=nil;
+  if ep._parent and IsFunction(ep._parent.DoEvent) then ep._parent:DoEvent('ReceiveFailure,["GB2312",self.lastError]);
+  GetRoot():Notify(kNotifyQAlert,"GB2312",self.lastError);
+ end,
+ framing:func(text) begin
+  if not IsString(text) or StrLen(text)>3072 then Throw('|evt.ex.msg|,"GB2312: invalid or oversized HTTP headers.");
+  local result:={expected:nil};local at:=0;local rows:=[];local textBody:=nil;local folded:=nil;
+  while at<StrLen(text) do begin
+   local stop:=StrPos(text,"\n",at);if stop=nil then stop:=StrLen(text);
+   local cr:=StrPos(text,"\r",at);if cr<>nil and cr<stop then stop:=cr;
+   local line:=SubStr(text,at,stop-at);at:=stop+1;
+   if StrLen(line)>0 and (line[0]=$  or line[0]=$\t) then folded:=true;
+   local colon:=StrPos(line,":",0);
+   if colon<>nil then begin
+    local key:=self:lower(self:trim(SubStr(line,0,colon)));local value:=self:trim(SubStr(line,colon+1,StrLen(line)-colon-1));
+    AddArraySlot(rows,{key:key,value:value});
+    if StrEqual(key,"content-type") then begin
+     local media:=self:lower(value);local semi:=StrPos(media,";",0);if semi<>nil then media:=SubStr(media,0,semi);
+     if StrEqual(self:trim(media),"text/html") or StrEqual(self:trim(media),"text/plain") then textBody:=true;
+    end;
+   end;
+  end;
+  // Preserve the native image/binary routes and their existing budgets.
+  if not textBody then return result;
+  if folded then Throw('|evt.ex.msg|,"GB2312: folded HTTP headers are unsupported.");
+  foreach row in rows do begin
+    local key:=row.key;local value:=row.value;
+    if StrEqual(key,"transfer-encoding") then Throw('|evt.ex.msg|,"GB2312: HTTP Transfer-Encoding is unsupported; request an identity response.");
+    if StrEqual(key,"content-encoding") and not StrEqual(self:lower(value),"identity") then Throw('|evt.ex.msg|,"GB2312: compressed HTTP content is unsupported; request an identity response.");
+    if StrEqual(key,"content-length") then begin
+     if StrLen(value)=0 then Throw('|evt.ex.msg|,"GB2312: missing HTTP Content-Length value.");
+     local n:=0;
+     for i:=0 to StrLen(value)-1 do begin
+      local digit:=Ord(value[i])-48;
+      if digit<0 or digit>9 then Throw('|evt.ex.msg|,"GB2312: invalid HTTP Content-Length.");
+      n:=n*10+digit;if n>65536 then Throw('|evt.ex.msg|,"GB2312: HTTP body exceeds 64 KiB.");
+     end;
+     if result.expected<>nil and result.expected<>n then Throw('|evt.ex.msg|,"GB2312: conflicting HTTP Content-Length values.");
+     result.expected:=n;
+    end;
+  end;return result;
+ end,
+ emptyHeader:func(text) begin
+  // The native parser bypasses its text-body callback for Content-Length: 0.
+  // Use its ordinary path internally; ubxFraming still holds the wire length
+  // and emptyInput delivers zero bytes without requesting a fictitious byte.
+  local out:="";local at:=0;
+  while at<StrLen(text) do begin
+   local stop:=StrPos(text,"\n",at);if stop=nil then stop:=StrLen(text);
+   local cr:=StrPos(text,"\r",at);if cr<>nil and cr<stop then stop:=cr;
+   local line:=SubStr(text,at,stop-at);at:=stop+1;
+   if StrLen(line)>0 then begin
+    local colon:=StrPos(line,":",0);
+    if colon=nil or not StrEqual(self:lower(self:trim(SubStr(line,0,colon))),"content-length") then out:=out&line&"\r\n";
+   end;
+  end;return out&"Content-Length: 1\r\n\r\n";
+ end,
+ headerInput:func(ep,data,termination,options) begin
+  local g:=GetGlobalVar('|ubxEncoding:UBX|);if not g or g.cape<>self.ubxOwner then return nil;local c:=g.cape;
+  try ep.ubxFraming:=c:framing(data)
+  onexception |evt.ex| do begin c:failHTTP(ep,CurrentException());return nil;end;
+  if ep.ubxFraming.expected=0 then data:=c:emptyHeader(data);
+  try return Perform(self.ubxHeaderSpec,'InputScript,[ep,data,termination,options])
+  onexception |evt.ex| do begin c:failHTTP(ep,CurrentException());return nil;end;
+ end,
+ bodyComplete:func(ep,options,error) begin
+  local g:=GetGlobalVar('|ubxEncoding:UBX|);if not g or g.cape<>self.ubxOwner then return nil;local c:=g.cape;
+  if not self.ubxDelivered then begin
+   if self.ubxExpected=0 then return Perform(self,'InputScript,[ep,MakeBinary(0,'binary),nil,options]);
+   c:failHTTP(ep,{message:"GB2312: HTTP body ended before its declared Content-Length."});return nil;
+  end;
+  return Perform(self.ubxBodySpec,'completionScript,[ep,options,error]);
+ end,
+ emptyInput:func(ep,spec) begin
+  local g:=GetGlobalVar('|ubxEncoding:UBX|);
+  if g and g.cape=spec.ubxOwner and not spec.ubxDelivered then return Perform(spec,'InputScript,[ep,MakeBinary(0,'binary),nil,nil]);
+ end,
+ input:func(ep,data,termination,options) begin
+  local g:=GetGlobalVar('|ubxEncoding:UBX|);if not g or g.cape<>self.ubxOwner then return nil;local c:=g.cape;local out;
+  try begin
+   local bytes:=MakeBinary(Length(data),'binary);
+   for i:=0 to Length(data)-1 do StuffByte(bytes,i,if IsArray(data) then data[i] else ExtractByte(data,i));
+   if Length(bytes)>65536 or (self.ubxExpected<>nil and Length(bytes)<>self.ubxExpected) then
+    Throw('|evt.ex.msg|,"GB2312: incomplete page or body exceeds 64 KiB.");
+   local meta:=if self.ubxHTML then c:metadata(bytes) else {};
+   local name:=self.ubxCharset;
+   if not name then begin if meta.metaConflict then Throw('|evt.ex.msg|,"GB2312: conflicting META charsets");name:=meta.meta;end;
+   local d:=if name then c:definition(name) else self.ubxDefault;
+   out:=c:decodeBody(bytes,d,ep.NTEncoding.store,ep.NTE);
+   c.pageEncoding:=if d and (d.classSymbol='gb2312 or d.classSymbol='|euc-cn|) then 'gb2312 else nil;
+   c.lastCharset:=if name then name else if c.pageEncoding then "default gb2312" else "native default";
+   local encoding:=if c.pageEncoding then 'gb2312 else if d then d.classSymbol else 'ISO88591;
+   c.formError:=nil;
+   if IsArray(meta.formCharsets) then foreach declared in meta.formCharsets do begin
+    local target:=nil;try target:=c:definition(declared) onexception |evt.ex| do c.formError:="GB2312: unsupported form accept-charset "&declared;
+    if target and target.classSymbol='|euc-cn| then target.classSymbol:='gb2312;
+    if target and target.classSymbol<>encoding then c.formError:="GB2312: a form charset different from the page is unsupported; use a matching charset.";
+   end;
+   c.lastError:=nil;
+   ep._parent.fHTTPOptions.(EnsureInternal('|ubxHTTPCharset:UBX|)):=EnsureInternal({revision:1,encoding:encoding,formError:c.formError,sourceURL:Clone(ep._parent.vBase)});
+   self.ubxDelivered:=true;
+   // Wire length has already been checked above. The native consumer counts
+   // Unicode characters, so its internal remaining count must use that unit.
+   // Otherwise Chinese text provokes an extra receive after the complete body.
+   // Supply only the implicit empty HTML document required by this legacy
+   // parser. It adds no visible text and preserves URL/history for empty HTML.
+   if self.ubxHTML and Length(bytes)=0 then out:="<html><head></head><body></body></html>";
+   ep._parent.vHeader.(EnsureInternal('|Content-Length|)):=StrLen(out);
+  end onexception |evt.ex| do begin c:failHTTP(ep,CurrentException());return nil;end;
+  try return Perform(self.ubxBodySpec,'InputScript,[ep,out,termination,options])
+  onexception |evt.ex| do begin c:failHTTP(ep,CurrentException());return nil;end;
+ end,
+ setInput:func(spec) begin
+  local c:=GetGlobalVar('|ubxEncoding:UBX|).cape;
+  if IsFrame(spec) and spec.form='string and spec.discardAfter=3072 and IsFrame(spec.termination) and IsArray(spec.termination.endSequence) then begin
+   self.ubxFraming:=nil;
+   local wrapped:={_proto:spec,InputScript:c.headerInput,ubxHeaderSpec:spec,ubxOwner:c};
+   local d:=self.NTEncodingDef;self.NTEncodingDef:=nil;local result;
+   try result:=Perform(self,'|ubxCapeInputSaved:UBX|,[wrapped]) onexception |evt.ex| do begin self.NTEncodingDef:=d;Rethrow();end;
+   self.NTEncodingDef:=d;return result;
+  end;
+  local header:=if IsFrame(self._parent) then self._parent.vHeader else nil;
+  local media:=if IsFrame(header) then header.|Content-Type0| else nil;
+  if IsString(media) then begin local semi:=StrPos(media,";",0);if semi<>nil then media:=SubStr(media,0,semi);media:=c:lower(c:trim(media));end;
+  local html:=IsString(media) and StrEqual(media,"text/html");local plain:=IsString(media) and StrEqual(media,"text/plain");
+  if IsFrame(spec) and spec.form='string and (html or plain) then begin
+   local name;try name:=c:charset(header.|Content-Type0|) onexception |evt.ex| do begin c:failHTTP(self,CurrentException());return nil;end;
+   // Wrap only the HTML body, after the native HTTP parser has read headers.
+   local expected:=if IsFrame(self.ubxFraming) then self.ubxFraming.expected else header.|Content-Length|;
+   if expected=nil then begin c:failHTTP(self,{message:"GB2312: this browser requires Content-Length; EOF-only bodies cannot be verified reliably."});return nil;end;
+   if expected<>nil and (not IsInteger(expected) or expected<0 or expected>65536) then begin
+    c:failHTTP(self,{message:"GB2312: invalid HTTP body length."});return nil;
+   end;
+   // Native text reads terminate every 2000 bytes. Read the declared complete
+   // body before decoding so META and trailing multibyte validation span reads.
+   local receiveCount:=if expected=nil then 65537 else Max(1,expected);
+   local wrapped:={_proto:spec,form:'bytes,termination:{byteCount:receiveCount},
+    InputScript:c.input,completionScript:c.bodyComplete,ubxOwner:c,ubxBodySpec:spec,ubxDelivered:nil,ubxExpected:expected,ubxCharset:name,ubxDefault:self.NTEncodingDef,ubxHTML:html};
+   local keep:=[];
+   foreach item in c.bodySpecs do if item.endpoint<>self and item.endpoint._parent.fState<>'Disconnected then AddArraySlot(keep,item);
+   c.bodySpecs:=keep;AddArraySlot(c.bodySpecs,{endpoint:self,spec:wrapped});
+   if expected=0 then begin
+    Perform(self,'|ubxCapeInputSaved:UBX|,[nil]);AddDelayedCall(c.emptyInput,[self,wrapped],1);return nil;
+   end;
+   local d:=self.NTEncodingDef;self.NTEncodingDef:=nil;local result;
+   try result:=Perform(self,'|ubxCapeInputSaved:UBX|,[wrapped]) onexception |evt.ex| do begin self.NTEncodingDef:=d;Rethrow();end;
+   self.NTEncodingDef:=d;return result;
+  end;
+  return Perform(self,'|ubxCapeInputSaved:UBX|,[spec]);
+ end,
+ sameURL:func(a,b) begin
+  if not IsString(a) or not IsString(b) or StrLen(a)<>StrLen(b) then return nil;
+  for i:=0 to StrLen(a)-1 do if a[i]<>b[i] then return nil;return true;
+ end,
+ cacheEntry:func(app,url) begin
+  local name:=app.cacheHTML;local store:=GetStores()[0];
+  if not IsString(name) or not store:HasSoup(name) then return nil;
+  local cursor:=store:GetSoup(name):Query(nil);
+  loop begin local e:=cursor:Entry();if not e then break;
+   if self:sameURL(e.URL,url) then return e;cursor:Next();
+  end;return nil;
+ end,
+ tagCache:func(app,info) begin
+  try begin
+   local e:=self:cacheEntry(app,info.sourceURL);
+   if e and not EntryStore(e):IsReadOnly() then begin
+    local old:=e.|ubxHTTPCharset:UBX|;
+    if not old or old.revision<>1 or old.encoding<>info.encoding or not StrEqual(old.formError&"",info.formError&"") then begin
+     e.(EnsureInternal('|ubxHTTPCharset:UBX|)):=TotalClone(info);EntryChange(e);
+    end;
+   end;
+  end onexception |evt.ex| do self.cacheError:=CurrentException();
+ end,
+ bookTemplate:func() begin
+  local c:=GetGlobalVar('|ubxEncoding:UBX|).cape;c:attachSubmit(self);
+  local book:=Perform(self,'|ubxBookTemplateSaved:UBX|,[]);
+  if IsFrame(book) and IsFrame(book.data) then begin
+   local info:=self.optionsAPI.|ubxHTTPCharset:UBX|;
+   if info and not c:sameURL(info.sourceURL,book.data.base_href) then info:=nil;
+   if not info then begin local entry:=c:cacheEntry(self,book.data.base_href);if entry then info:=entry.|ubxHTTPCharset:UBX|;end;
+   if IsFrame(info) and info.revision=1 then begin
+    book.data.(EnsureInternal('|ubxHTTPCharset:UBX|)):=TotalClone(info);
+   end;
+  end;return book;
+ end,
+ docDone:func(options,finished) begin
+  local c:=GetGlobalVar('|ubxEncoding:UBX|).cape;
+  if self.curbook and IsFrame(self.curbook.data) then begin
+   local url:=self.curbook.data.base_href;local info:=options.|ubxHTTPCharset:UBX|;
+   if not IsFrame(info) or not c:sameURL(info.sourceURL,url) then begin
+    info:=nil;local entry:=c:cacheEntry(self,url);if entry then info:=entry.|ubxHTTPCharset:UBX|;
+   end;
+   if IsFrame(info) and info.revision=1 and c:sameURL(info.sourceURL,url) then begin
+    self.curbook.data.(EnsureInternal('|ubxHTTPCharset:UBX|)):=TotalClone(info);c:tagCache(self,info);
+   end;
+  end;
+  return Perform(self,'|ubxDocDoneSaved:UBX|,[options,finished]);
+ end,
+ getURL:func(url,options) begin
+  local c:=GetGlobalVar('|ubxEncoding:UBX|).cape;
+  if c.pendingNav then begin c.pendingNav:={app:self,url:Clone(url),options:Clone(options)};return nil;end;
+  if c:refreshFSM() then begin
+   c.pendingNav:={app:self,url:Clone(url),options:Clone(options)};
+   // The original quit() releases NIE and disposes its old FSM on a 4000ms
+   // delayed callback. Start only after that callback, never in the same turn.
+   AddDelayedCall(c.resumeURL,[c],4250);return nil;
+  end;
+  return Perform(self,'|ubxGetURLSaved:UBX|,[url,options]);
+ end,
+ resumeURL:func(owner) begin
+  local g:=GetGlobalVar('|ubxEncoding:UBX|);if not g or g.cape<>owner then return nil;
+  local request:=owner.pendingNav;owner.pendingNav:=nil;
+  if request and request.app.viewCObject then return Perform(request.app,'|ubxGetURLSaved:UBX|,[request.url,request.options]);
+ end,
+ attachBook:func() begin
+  local app:=GetRoot().|NewtsCape:NewtsCape|;
+  if not IsFrame(app) then return nil;
+  if app=self.bookApp and app.bookTemplate=self.bookTemplate and app.docDone=self.docDone and app.getURL=self.getURL then return self:attachAlignment(app);
+  local f:=app.bookTemplate;local d:=app.docDone;local u:=app.getURL;
+  if not IsFunction(f) or f.numArgs mod 65536<>0 or not IsArray(f.literals) or not SetContains(f.literals,'BookData) or
+   not IsFunction(d) or d.numArgs mod 65536<>2 or not IsFunction(u) or u.numArgs mod 65536<>2 then return nil;
+  self.bookApp:=app;app.(EnsureInternal('|ubxBookTemplateSaved:UBX|)):=f;app.bookTemplate:=self.bookTemplate;
+  app.(EnsureInternal('|ubxDocDoneSaved:UBX|)):=d;app.docDone:=self.docDone;
+  app.(EnsureInternal('|ubxGetURLSaved:UBX|)):=u;app.getURL:=self.getURL;return self:attachAlignment(app);
+ end,
+ encodeForm:func(text) begin
+  local c:=GetGlobalVar('|ubxEncoding:UBX|).cape;local normalized:="";local at:=0;
+  while at<StrLen(text) do begin
+   local ch:=text[at];if ch=$\r or ch=$\n then begin
+    if ch=$\r and at+1<StrLen(text) and text[at+1]=$\n then at:=at+1;
+    normalized:=normalized&"\r\n";
+   end else normalized:=normalized&ch;at:=at+1;
+  end;
+  local app:=GetRoot().|NewtsCape:NewtsCape|;local info:=if app and app.curbook then app.curbook.data.|ubxHTTPCharset:UBX| else nil;
+  if not IsFrame(info) or info.revision<>1 then begin
+   for i:=0 to StrLen(normalized)-1 do if Ord(normalized[i])>=128 then Throw('|evt.ex.msg|,"GB2312: reload this page to verify charset before sending non-ASCII form data.");
+   return call c.originalForm with (normalized);
+  end;
+  if info.formError then Throw('|evt.ex.msg|,info.formError);
+  if info.encoding='ISO88591 or info.encoding='ascii then begin
+   local limit:=if info.encoding='ascii then 127 else 255;
+   for i:=0 to StrLen(normalized)-1 do if Ord(normalized[i])>limit then Throw('|evt.ex.msg|,"GB2312: form text cannot be represented in the page charset; reload with the correct charset.");
+   return normalized;
+  end;
+  if info.encoding<>'gb2312 then begin
+   local prefs:=GetAppPrefs('|NewtsCape:NewtsCape|,{});
+   local d:=c.endpoint.NTE:GetPrefsNTEncoding(prefs.NTEncoding,'sjis);
+   if not d or d.classSymbol<>info.encoding then Throw('|evt.ex.msg|,"GB2312: choose the page charset in Encoding preferences before sending this form.");
+   return call c.originalForm with (normalized);
+  end;
+  local g:=GetGlobalVar('|ubxEncoding:UBX|);local b:=g:encode(normalized);local out:=MakeBinary((Length(b)+1)*2,'string);
+  for i:=0 to Length(b)-1 do StuffUniChar(out,i*2,Chr(ExtractByte(b,i)));
+  StuffUniChar(out,Length(b)*2,Chr(0));return out;
+ end,
+ form:func(text) begin
+  local c:=GetGlobalVar('|ubxEncoding:UBX|).cape;c.formSendError:=nil;
+  try return c:encodeForm(text) onexception |evt.ex| do begin
+   local e:=CurrentException();c.formSendError:=if IsString(e.message) then e.message else "GB2312: form conversion failed; no request was sent.";Rethrow();
+  end;
+ end,
+ submit:func() begin
+  local g:=GetGlobalVar('|ubxEncoding:UBX|);
+  if not g or not g.cape then begin GetRoot():Notify(kNotifyQAlert,"GB2312","GB2312 component was removed. Reload this page before sending.");return nil;end;
+  local c:=g.cape;c.formSendError:=nil;
+  try return Perform(self,'|ubxCapeSubmitSaved:UBX|,[]) onexception |evt.ex| do begin
+   if not c.formSendError then Rethrow();
+   GetRoot():Notify(kNotifyQAlert,"GB2312",c.formSendError);return nil;
+  end;
+ end,
+ attachSubmit:func(app) begin
+  local dict:=app.inputDict;if not IsFrame(dict) then return nil;
+  if dict=self.submitDictionary then return true;
+  local base:=dict.Submit;local data:=if IsFrame(base) then base.data else nil;
+  if not IsFrame(data) or not IsFunction(data.buttonClickScript) or data.buttonClickScript.numArgs mod 65536<>0 then return nil;
+  local copy:=Clone(dict);local item:=Clone(base);local adapted:=Clone(data);
+  adapted.(EnsureInternal('|ubxCapeSubmitSaved:UBX|)):=data.buttonClickScript;adapted.buttonClickScript:=self.submit;item.data:=adapted;
+  copy.Submit:=item;if dict.BUTTON=base then copy.BUTTON:=item;
+  self.submitOriginal:=dict;self.submitDictionary:=copy;self.submitData:=adapted;app.inputDict:=copy;return true;
+ end,
+ hasPackage:func(name) begin
+  foreach store in GetStores() do if GetPkgRef(name,store) then return true;return nil;
+ end,
+ start:func() begin
+  local app:=GetGlobalVar('|NewtsCape:NewtsCape|);local p:=nil;local form:=nil;local ready:=nil;
+  // Re-evaluate dependencies before the idempotent fast path. The third-party
+  // package can disappear while our detached adapter remains alive.
+  try if self:hasPackage("NewtsCape:NewtsCape") and self:hasPackage("Encoding:NewtsCape") and IsFrame(app) and IsFrame(app.protos) then begin
+   p:=app.protos.NTE_protoBasicEndPoint;form:=app.protos.NTEforFORM;
+   ready:=IsFrame(p) and IsFunction(p.SetInputSpec) and p.SetInputSpec.numArgs mod 65536=1 and
+    IsFrame(p.NTE) and StrEqual(p.NTE.NTEncodingVersion,"1.1") and IsFunction(form) and form.numArgs mod 65536=1;
+  end onexception |evt.ex| do begin if CurrentException().error<>-48221 then Rethrow();end;
+  if not ready then begin if self.installed then self:stop();return nil;end;
+  if self.installed and app.protos=self.protos and p=self.endpoint then return self:attachBook();
+  if self.installed then self:stop();
+  self.protos:=app.protos;self.originalEndpoint:=p;self.originalForm:=form;
+  local adapted:=Clone(p);adapted.(EnsureInternal('|ubxCapeInputSaved:UBX|)):=p.SetInputSpec;adapted.SetInputSpec:=self.setInput;
+  self.endpoint:=adapted;app.protos.NTE_protoBasicEndPoint:=adapted;app.protos.NTEforFORM:=self.form;
+  self.bodySpecs:=[];self.installed:=true;local result:=self:attachBook();
+  self.resetPending:=self.bookApp and self.bookApp.wwwFSM<>nil;return result;
+ end,
+ refreshFSM:func() begin
+  if self.resetPending and self.bookApp and self.bookApp.viewCObject and not self.bookApp.parseJob and self.bookApp.wwwFSM and self.bookApp.wwwFSM.fState='Disconnected then begin
+   self.bookApp:resetFSM();self.resetPending:=nil;return true;
+  end;return nil;
+ end,
+ stop:func() begin
+  if not self.installed then return nil;
+  self.installed:=nil;self.pendingNav:=nil;
+  local app:=GetRoot().|NewtsCape:NewtsCape|;
+  // -48221 means the dependency package is already unavailable. Continue
+  // restoring our other hooks; unrelated cleanup errors must still surface.
+  foreach item in self.bodySpecs do try begin
+   item.spec.InputScript:=item.spec._proto.InputScript;item.spec.completionScript:=item.spec._proto.completionScript;item.endpoint.NTEncodingDef:=nil;
+  end onexception |evt.ex| do begin if CurrentException().error<>-48221 then Rethrow();end;
+  self.bodySpecs:=[];
+  try begin
+   if self.protos.NTE_protoBasicEndPoint=self.endpoint then self.protos.NTE_protoBasicEndPoint:=self.originalEndpoint;
+   if self.protos.NTEforFORM=self.form then self.protos.NTEforFORM:=self.originalForm;
+   self.endpoint.SetInputSpec:=self.endpoint.|ubxCapeInputSaved:UBX|;RemoveSlot(self.endpoint,'|ubxCapeInputSaved:UBX|);
+  end onexception |evt.ex| do begin if CurrentException().error<>-48221 then Rethrow();end;
+  try if self.submitData then begin self.submitData.buttonClickScript:=self.submitData.|ubxCapeSubmitSaved:UBX|;RemoveSlot(self.submitData,'|ubxCapeSubmitSaved:UBX|);end
+  onexception |evt.ex| do begin if CurrentException().error<>-48221 then Rethrow();end;
+  try if self.bookApp then begin
+   if self.bookApp.addHTML=self.addHTML then begin self.bookApp.addHTML:=self.bookApp.|ubxAddHTMLSaved:UBX|;RemoveSlot(self.bookApp,'|ubxAddHTMLSaved:UBX|);end;
+   RemoveSlot(self.bookApp,'|ubxAlignState:UBX|);RemoveSlot(self.bookApp,'|ubxAlignStarting:UBX|);
+   if self.bookApp.startHTML=self.startHTML then begin self.bookApp.startHTML:=self.bookApp.|ubxStartHTMLSaved:UBX|;RemoveSlot(self.bookApp,'|ubxStartHTMLSaved:UBX|);end;
+   if self.bookApp.inputDict=self.submitDictionary then self.bookApp.inputDict:=self.submitOriginal;
+   if self.bookApp.bookTemplate=self.bookTemplate then begin self.bookApp.bookTemplate:=self.bookApp.|ubxBookTemplateSaved:UBX|;RemoveSlot(self.bookApp,'|ubxBookTemplateSaved:UBX|);end;
+   if self.bookApp.docDone=self.docDone then begin self.bookApp.docDone:=self.bookApp.|ubxDocDoneSaved:UBX|;RemoveSlot(self.bookApp,'|ubxDocDoneSaved:UBX|);end;
+   if self.bookApp.getURL=self.getURL then begin self.bookApp.getURL:=self.bookApp.|ubxGetURLSaved:UBX|;RemoveSlot(self.bookApp,'|ubxGetURLSaved:UBX|);end;
+  end onexception |evt.ex| do begin if CurrentException().error<>-48221 then Rethrow();end;
+  self.bookApp:=nil;self.pageEncoding:=nil;self.protos:=nil;self.endpoint:=nil;self.submitData:=nil;
+  try if app and app.wwwFSM and IsFunction(app.resetFSM) and app.resetFSM.numArgs mod 65536=0 then app:resetFSM()
+  onexception |evt.ex| do begin if CurrentException().error<>-48221 then Rethrow();end;
+ end
+});

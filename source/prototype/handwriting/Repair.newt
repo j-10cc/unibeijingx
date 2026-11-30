@@ -1,0 +1,213 @@
+// Experimental sequence repair. Reads the standard C records in place.
+DefGlobalVar('ubxHandwritingRepair, {
+    _proto: ubxHandwritingEditMatcher,
+    corners: func(path, tolerance) begin
+        local ends := [0];
+        local pending := [[0, Length(path)-2]];
+        while Length(pending) > 0 do begin
+            local index := Length(pending)-1;
+            local range := pending[index];
+            SetLength(pending, index);
+            local start := range[0];
+            local stop := range[1];
+            local x := path[start];
+            local y := path[start+1];
+            local dx := path[stop]-x;
+            local dy := path[stop+1]-y;
+            local chord := Max(Abs(dx), Abs(dy))+(Min(Abs(dx), Abs(dy)) div 2);
+            local worst := tolerance*Max(1, chord);
+            local cut := nil;
+            for i := start+2 to stop-2 by 2 do begin
+                local px := path[i]-x;
+                local py := path[i+1]-y;
+                local distance := if chord > 0 then Abs(dx*py-dy*px)
+                    else Max(Abs(px), Abs(py));
+                if distance > worst then begin
+                    worst := distance;
+                    cut := i;
+                end;
+            end;
+            if cut then begin
+                AddArraySlot(pending, [cut, stop]);
+                AddArraySlot(pending, [start, cut]);
+            end else AddArraySlot(ends, stop);
+        end;
+        return ends;
+    end,
+
+    piece: func(path, start, stop) begin
+        local points := [];
+        for i := start to stop+1 do AddArraySlot(points, path[i]);
+        return points;
+    end,
+
+    separate: func(engine, path, tolerance, minLeg, shortLink) begin
+        if Length(path) < 6 then return [path];
+        local turns := :corners(path, tolerance);
+        local start := 0;
+        local pieces := [];
+        for i := 1 to Length(turns)-2 do begin
+            local u := turns[i-1];
+            local v := turns[i];
+            local w := turns[i+1];
+            local dx := path[v]-path[u];
+            local dy := path[v+1]-path[u+1];
+            local xx := path[w]-path[v];
+            local yy := path[w+1]-path[v+1];
+            if Min(Max(Abs(dx), Abs(dy)), Max(Abs(xx), Abs(yy))) >= minLeg and
+                    engine:difference(engine:direction(dx, dy), engine:direction(xx, yy)) >= 2 then begin
+                AddArraySlot(pieces, :piece(path, start, v));
+                start := v;
+            end;
+        end;
+        if Length(pieces) = 0 then return [path];
+        AddArraySlot(pieces, :piece(path, start, Length(path)-2));
+        local kept := [];
+        foreach item in pieces do begin
+            local stop := Length(item)-2;
+            local dx := item[stop]-item[0];
+            local dy := item[stop+1]-item[1];
+            if Max(Abs(dx), Abs(dy)) >= shortLink or engine:direction(dx, dy) < 5 then
+                AddArraySlot(kept, item);
+        end;
+        return if Length(kept) > 0 then kept else pieces;
+    end,
+
+    joins: func(engine, a, b, gap) begin
+        local i := Length(a)-2;
+        local j := Length(b)-2;
+        if Max(Abs(b[0]-a[i]), Abs(b[1]-a[i+1])) > gap then return nil;
+        local dx := a[i]-a[0];
+        local dy := a[i+1]-a[1];
+        local xx := b[j]-b[0];
+        local yy := b[j+1]-b[1];
+        return Min(Max(Abs(dx), Abs(dy)), Max(Abs(xx), Abs(yy))) >= 2*gap and
+            engine:difference(engine:direction(dx, dy), engine:direction(xx, yy)) <= 1;
+    end,
+
+    resegment: func(engine, strokes) begin
+        local left := 2048;
+        local top := 2048;
+        local right := -2048;
+        local bottom := -2048;
+        foreach stroke in strokes do
+            for i := 0 to Length(stroke)-2 by 2 do begin
+                left := Min(left, stroke[i]);
+                right := Max(right, stroke[i]);
+                top := Min(top, stroke[i+1]);
+                bottom := Max(bottom, stroke[i+1]);
+            end;
+        local extent := Max(1, Max(right-left, bottom-top));
+        local tolerance := Max(1, (2*extent+45) div 91);
+        local minLeg := Max(2, (3*extent+45) div 91);
+        local shortLink := Max(4, (17*extent+45) div 91);
+        local result := [];
+        local lastUnsplit := nil;
+        local changed := nil;
+        foreach stroke in strokes do begin
+            local pieces := :separate(engine, stroke, tolerance, minLeg, shortLink);
+            local unsplit := Length(pieces) = 1 and pieces[0] = stroke;
+            local index := Length(result)-1;
+            if lastUnsplit and unsplit and :joins(engine, result[index], stroke, minLeg) then begin
+                local joined := Clone(result[index]);
+                foreach coordinate in stroke do AddArraySlot(joined, coordinate);
+                result[index] := joined;
+                changed := true;
+            end else begin
+                foreach item in pieces do AddArraySlot(result, item);
+                if not unsplit then changed := true;
+            end;
+            if Length(result) > 40 then return nil;
+            lastUnsplit := unsplit;
+        end;
+        return if changed then result else nil;
+    end,
+
+    scoringTables: func(engine, strokes) begin
+        local tables := [];
+        foreach feature in engine:describe(strokes) do begin
+            local code := feature[0];
+            local length := code div 64;
+            local lengths := [];
+            local first := [];
+            local last := [];
+            local positions := [];
+            for i := 0 to 3 do AddArraySlot(lengths, 2*Abs(length-i));
+            for i := 0 to 7 do begin
+                AddArraySlot(first, if length > 0 then engine:difference(code mod 8, i) else 0);
+                AddArraySlot(last, if length > 0 then engine:difference((code div 8) mod 8, i) else 0);
+            end;
+            for i := 0 to 15 do
+                AddArraySlot(positions, Abs(feature[1]-(i mod 4))+Abs(feature[2]-(i div 4)));
+            AddArraySlot(tables, [lengths, first, last, positions]);
+        end;
+        return tables;
+    end,
+
+    pairCost: func(table, code, pos) begin
+        local length := code div 64;
+        return table[0][length] + table[3][pos] +
+            (if length > 0 then table[1][code mod 8]+table[2][(code div 8) mod 8] else 0);
+    end,
+
+    rank: func(engine, strokes, exact, adjacent) begin
+        local input := Length(strokes);
+        local data := engine.data;
+        local maximum := ExtractByte(data, 5);
+        local tables := :scoringTables(engine, strokes);
+        local ranks := [];
+        for count := Max(1, input-1) to Min(maximum, input+1) do
+            if (count = input and exact) or (count <> input and adjacent) then begin
+                local aligned := Min(input, count);
+                local skipQuery := if input > count then 1 else 0;
+                local skipTemplate := if count > input then 1 else 0;
+                local step := 2+count+((count+1) div 2);
+                local offset := engine:readOffset(count);
+                local stop := engine:readOffset(count+1);
+                while offset < stop do begin
+                    local limit := if Length(ranks) = 5 then
+                        (((ranks[4][0]+1)*aligned-1) div 64) else 32767;
+                    local plain := 0;
+                    local skipped := 0;
+                    local index := 0;
+                    local positionStart := offset+2+count;
+                    local value := 0;
+                    while index < aligned and value <= limit do begin
+                        local code := ExtractByte(data, offset+2+index);
+                        local packed := ExtractByte(data, positionStart+(index div 2));
+                        local pos := if index mod 2 = 0 then packed mod 16 else packed div 16;
+                        if count <> input then begin
+                            local shiftCode := code;
+                            local shiftPos := pos;
+                            if skipTemplate = 1 then begin
+                                shiftCode := ExtractByte(data, offset+3+index);
+                                shiftPos := if index mod 2 = 0 then packed div 16
+                                    else ExtractByte(data, positionStart+((index+1) div 2)) mod 16;
+                            end;
+                            // Before the omission the alignment is plain; afterwards it is shifted.
+                            skipped := Min(plain, skipped) +
+                                :pairCost(tables[index+skipQuery], shiftCode, shiftPos);
+                        end;
+                        plain := plain + :pairCost(tables[index], code, pos);
+                        value := if count = input then plain else Min(plain, skipped)+6;
+                        index := index+1;
+                    end;
+                    if value <= limit then
+                        engine:keepShapeCandidate(ranks, 5, (64*value) div aligned,
+                            ExtractByte(data, offset)*256+ExtractByte(data, offset+1));
+                    offset := offset+step;
+                end;
+            end;
+        local labels := [];
+        foreach item in ranks do AddArraySlot(labels, item[1]);
+        return labels;
+    end,
+
+    recognize: func(engine, strokes, baseline, mode) begin
+        local variant := if mode = 2 then nil else :resegment(engine, strokes);
+        if mode = 1 and not variant then return baseline;
+        local alternatives := :rank(engine, if variant then variant else strokes, variant, mode <> 1);
+        return engine:mergeCandidates(baseline, alternatives);
+    end,
+
+});

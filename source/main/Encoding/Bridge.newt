@@ -1,0 +1,268 @@
+// Production file exchange over Dock CallGlobalFunction. No evaluator or QA hook.
+DefGlobalVar('ubxBridgeProto,{
+ codec:nil,
+ importWriteStarted:nil,wireState:nil,wirePreDispatch:nil,
+ willWrite:func() self.importWriteStarted:=true,
+ error:func(message) Throw('|evt.ex.msg|,message),
+ // Stats returns free NewtonScript heap bytes. Leave room for the native
+ // save/receipt even after the caller's working objects have been allocated.
+ heap:func(bytes) begin
+  local free:=Stats();if IsInteger(free) and free<bytes then begin GC();free:=Stats();end;
+  if not IsInteger(free) or free<bytes then self:error("Not enough Newton memory for this record. Close open apps or use a smaller record.");
+ end,
+ writable:func(signature) begin
+  local found:=nil;
+  foreach store in GetStores() do if store:GetSignature()=signature then begin
+   if found then self:error("Duplicate storage signature; no write.");found:=store;
+  end;
+  if not found or found:IsReadOnly() then self:error("Target storage is missing or read-only; no fallback.");
+  return found;
+ end,
+ member:func(store,name) begin
+  if store:HasSoup(name) then return store:GetSoup(name);
+  self:willWrite();return GetUnionSoup(name):GetMember(store);
+ end,
+ target:func() if self.codec.importTarget then self.codec.importTarget else GetStores()[0],
+ assertTarget:func(entry) begin
+  if not entry or (self.codec.importTarget and EntryStore(entry):GetSignature()<>self.codec.importTarget:GetSignature()) then
+   self:error("Native write returned an unexpected storage location; inspect before retry.");
+  return entry;
+ end,
+ soups:func(kind) begin
+  if kind='notes then return ["Notes"];
+  if kind='names then return ["Names"];
+  if kind='dates then return ["Calendar","Calendar Notes","Repeat Meetings","Repeat Notes"];
+  if kind='todos then return ["To Do List"];
+  self:error("unknown exchange kind");
+ end,
+ descriptor:func(kind,soup,e,topic) begin
+  local title:="";local type:=if IsSymbol(e.class) then e.class&"" else "unknown";
+  if kind='notes then title:=if IsString(e.title) then e.title else "Text note"
+  else if kind='names then begin
+   if e.class='group and IsString(e.group) then title:=e.group
+   else if e.class='worksite and IsString(e.place) then title:=e.place
+   else begin
+    if IsString(e.company) then title:=e.company;
+    if IsFrame(e.name) then title:=(if IsString(e.name.last) then e.name.last else "")&" "&(if IsString(e.name.first) then e.name.first else "")&" "&title;
+   end;
+  end else if kind='dates then title:=if IsString(e.mtgText) then e.mtgText else "Instance notes"
+  else title:=if IsString(topic.text) then topic.text else "";
+  if StrLen(title)>128 then title:=SubStr(title,0,128);
+  local ref:={soup:soup,id:e._uniqueID,title:title,recordType:type,when:"",storeSignature:EntryStore(e):GetSignature()};
+  local date:=if kind='dates then e.mtgStartDate else if kind='todos then e.date else nil;
+  if IsInteger(date) then begin
+   try ref.when:=self.codec.pim:formatDate(date,kind='todos or e.viewStationery='cribNote)
+   onexception |evt.ex| do ref.when:=date&" min (1904)";
+  end;
+  ref.identity:=EntryStore(e):GetName()&" / "&e._uniqueID;
+  if topic then begin
+   ref.topic:=topic.unique;ref.identity:=ref.identity&" / "&topic.unique;
+   if e.date=0 and IsFrame(topic.repeatInfo) then begin
+    if topic.repeatInfo.repeatType=5 then begin ref.recordType:="legacyTodoTemplate";ref.when:="Special native rule (type 5)";end
+    else begin
+     ref.recordType:="repeatingTodo";
+     try ref.when:="Repeat "&self.codec.pim:formatDate(topic.repeatInfo.mtgStartDate,true)
+     onexception |evt.ex| do ref.when:="Repeat (native date)";
+    end;
+   end;
+  end;
+  return ref;
+ end,
+ list:func(kind,offset) begin
+  if not IsInteger(offset) or offset<0 then self:error("invalid list offset");
+  local rows:=[];local position:=0;
+  foreach soup in self:soups(kind) do begin
+   local c:=GetUnionSoup(soup):Query(nil);
+   loop begin
+    local e:=c:Entry();if not e then break;
+    if kind='todos then foreach topic in e.topics do begin
+     if position>=offset then begin
+      if Length(rows)=100 then return {ok:true,rows:rows,next:position};
+      AddArraySlot(rows,self:descriptor(kind,soup,e,topic));
+     end;position:=position+1;
+    end else begin
+     if position>=offset then begin
+      if Length(rows)=100 then return {ok:true,rows:rows,next:position};
+      AddArraySlot(rows,self:descriptor(kind,soup,e,nil));
+     end;position:=position+1;
+    end;
+    c:Next();
+   end;
+  end;
+  return {ok:true,rows:rows,next:nil};
+ end,
+ dispatch:func(r) begin
+  if not IsFrame(r) or r.protocol<>1 then self:error("unsupported exchange protocol");
+  if r.action='info then begin
+   // Report live readiness, including a cold boot before opening an app.
+   self.codec:startNotifications();
+   local font:=GetGlobalVar('|ubxFontPart:UBX|);local target:=GetDefaultStore();
+   return {ok:true,protocol:1,componentVersion:self.codec.version,componentBuild:self.codec.buildRevision,apiRevision:1,hostMinRevision:1,semanticRevision:1,listRevision:1,storeReferenceRevision:1,csvVersion:0,noteBytes:4096,csvBytes:0,records:100,archiveVersion:3,cityReferenceRevision:2,printerReferenceRevision:1,namesFieldRevision:1,legacyTodoRevision:1,recurringTodoRevision:if self.codec.todoEditor.rollList then 2 else 0,archiveContentBytes:196608,
+   recordTransferRevision:1,sequentialListRevision:1,exportPartRevision:1,standardFileRevision:1,
+   wireRevision:1,clearBatchRevision:1,safeWriteRevision:1,defaultStoreSignature:target:GetSignature(),defaultStoreName:target:GetName(),defaultStoreReadOnly:target:IsReadOnly(),snapshotRevision:0,snapshotTransferRevision:0,snapshotRecordRevision:0,
+   snapshotChunkBytes:0,snapshotTextRevision:0,snapshotChecksumRevision:0,snapshotWireBytes:1048576,snapshotWireNodes:64000,snapshotChildren:256,
+   importPolicyRevision:2,archivePreflightRevision:1,datesExceptionRevision:2,archiveWireBytes:262144,archiveWireNodes:16000,archiveWireDepth:32,archiveAttachments:256,
+   fontInspectionRevision:1,companionFontInstalled:font<>nil,
+   companionFontStyleRevision:if font and IsInteger(font.contentStyleRevision) then font.contentStyleRevision else 0,
+   companionFontVersion:if not font then "none" else if IsString(font.productVersion) then font.productVersion else "legacy",
+   companionFontVariant:if font and IsSymbol(font.fontVariant) then font.fontVariant&"" else "unknown",
+   ntEncodingRevision:2,ntEncodingStoreRevision:1,capeIntegrationRevision:1,capeInstalled:self.codec.cape.installed,
+   nativeBehaviorRevision:1,annualLinkRevision:if self.codec.namesLinks.installed then 1 else 0,
+   shortMeetingEditorRevision:if self.codec.datesEditor.installed then 1 else 0,
+   ordinaryTodoEditorRevision:if self.codec.todoEditor.started then 1 else 0};
+  end;
+  if r.hostRevision<>nil and r.hostRevision<>1 then self:error("incompatible host revision; install matching NCX bundle and device component");
+  if r.action='transfer then return self.codec.transfer:handle(r);
+  if r.action='listCursor then return self.codec.transfer:list(r);
+  if r.action='standardPart then begin local part:=self.codec.archive:exportSelected(r.kind,r.refs,true);part.ok:=true;part.count:=Length(r.refs);return part;end;
+  if r.action='snapshot then self.codec.replacement:error("请使用 NCX 文件交换导入快照文件。");
+  self:soups(r.kind);
+  if r.action='archiveExport or r.action='archiveImport then self:error("Use VCF/ICS through Dock Import; legacy exchange files removed");
+  if SetContains('[import,archiveImport],r.action) then begin
+   local kinds:=self.codec.replacement:prepare(r);self.codec.replacement:clear(kinds);
+  end;
+  if r.action='list then return self:list(r.kind,r.offset);
+  if r.action='import then begin
+   if not IsBinary(r.bytes) or IsString(r.bytes) then self:error("file bytes required");
+   local refs;
+   if r.kind='notes then begin
+    if not IsString(r.name) or StrLen(r.name)>255 then self:error("invalid filename");
+    local e:=self.codec:importNote(r.bytes,r.name);refs:=[{soup:"Notes",id:e._uniqueID,storeSignature:EntryStore(e):GetSignature()}];
+   end else self:error("Use VCF/ICS through Dock Import");
+   return {ok:true,refs:refs,count:Length(refs)};
+  end;
+  if r.action='export then begin
+   if not IsArray(r.refs) or Length(r.refs)=0 or Length(r.refs)>100 then self:error("select 1 to 100 records");
+   foreach ref in r.refs do begin
+    if not IsFrame(ref) or not IsString(ref.soup) or not IsInteger(ref.id) or ref.id<0 then self:error("invalid export reference");
+    if r.kind='todos and not IsInteger(ref.topic) then self:error("todo topic required");
+   end;
+   local bytes;
+   if r.kind='notes then begin
+    if Length(r.refs)<>1 or not StrEqual(r.refs[0].soup,"Notes") then self:error("select one Notes record");
+    bytes:=self.codec:exportNote(self.codec.pim:findRef(r.refs[0]),nil);
+    if Length(bytes)>4096 then self:error("limit: 4096 Notes bytes");
+    for i:=0 to Length(bytes)-1 do if ExtractByte(bytes,i)=0 then self:error("NUL in Notes text");
+   end else self:error("Use VCF/ICS export");
+   return {ok:true,bytes:bytes,count:Length(r.refs)};
+  end;
+  self:error("unknown exchange action");
+ end,
+ // Keep every Dock packet below the observed 2 KiB boundary. The temporary
+ // buffer holds at most one logical call or reply, never a file or snapshot.
+ wireSum:func(bytes) begin
+  local a:=1;local b:=0;
+  for i:=0 to Length(bytes)-1 do begin
+   a:=(a+ExtractByte(bytes,i)) mod 65521;b:=(b+a) mod 65521;
+  end;
+  return {wireA:a,wireB:b};
+ end,
+ // A disconnected host cannot release its buffer. Keep one inactivity
+ // callback per active call, and let a later token invalidate older callbacks.
+ wireExpiry:func(token,mode,offset) begin
+  local codec:=GetGlobalVar('|ubxEncoding:UBX|);
+  if not IsFrame(codec) then return nil;
+  local bridge:=codec.bridge;local h:=bridge.wireState;
+  if not h or not h.bytes or not StrEqual(h.token,token) then return nil;
+  if h.mode=mode and h.offset=offset then begin
+   h.bytes:=nil;h.mode:='done;return nil;
+  end;
+  bridge:wireSchedule(h);
+ end,
+ wireSchedule:func(h) begin
+  local expiry:=Clone(self.wireExpiry);expiry.argFrame:=nil;
+  AddDelayedCall(TotalClone(expiry),[h.token,h.mode,h.offset],60000);
+ end,
+ wireWatch:func(h) begin
+  if h.bytes and not h.watched then begin
+   h.watched:=true;self:wireSchedule(h);
+  end;
+ end,
+ wireReply:func(h) begin
+  local at:=h.offset;local total:=Length(h.bytes);
+  local n:=Min(1024,total-at);local bytes:=MakeBinary(n,'binary);
+  BinaryMunger(bytes,0,n,h.bytes,at,n);
+  local result:=self:wireSum(bytes);
+  result.ok:=true;result.wireToken:=h.token;result.wireOffset:=at;
+  result.wireTotal:=total;result.bytes:=bytes;
+  h.offset:=at+n;if h.offset=total then begin h.bytes:=nil;h.mode:='done;end;
+  self:wireWatch(h);
+  return result;
+ end,
+ wireExecute:func(h,bytes) begin
+  // Detach the input before decoding. Once dispatched, this token cannot
+  // execute again, even if serial disconnects before the reply is read.
+  h.mode:='done;h.bytes:=nil;self.wirePreDispatch:=true;
+  self:heap(Length(bytes)*2+32768);
+  local args:=Translate(bytes,'unflattener,nil,nil);bytes:=nil;
+  if not IsArray(args) or Length(args)<>1 or not IsFrame(args[0]) or
+     not SetContains('[managed,transfer,listCursor,archivePart,export],args[0].action) then self:error("invalid wire operation");
+  if args[0].action='managed and args[0].safeWriteRevision<>1 then self:error("Install the matching NCX before online sync.");
+  self.wirePreDispatch:=nil;
+  local reply:=self:handle(args[0]);args:=nil;
+  local outputBytes:=if IsBinary(reply.bytes) then Length(reply.bytes) else 0;
+  if IsFrame(reply.bundle) and IsArray(reply.bundle.records) then outputBytes:=self.codec.archive:wireBudget(reply.bundle).nsof+4096;
+  self:heap(24576+outputBytes);
+  h.bytes:=Translate(reply,'flattener,nil,nil);reply:=nil;
+  if not IsBinary(h.bytes) or Length(h.bytes)<2 or Length(h.bytes)>278528 then begin
+   h.bytes:=nil;self:error("wire reply limit");
+  end;
+  h.mode:='reply;h.offset:=0;return self:wireReply(h);
+ end,
+ wire:func(r) begin
+  if r.protocol<>1 or not IsString(r.token) or StrLen(r.token)<>36 or not IsInteger(r.offset) or r.offset<0 then self:error("invalid wire envelope");
+  local h:=self.wireState;
+  if r.command='inline or r.command='push then begin
+   if not IsBinary(r.bytes) or ClassOf(r.bytes)<>'binary or Length(r.bytes)<1 or Length(r.bytes)>1024 or
+      not IsInteger(r.wireTotal) or r.wireTotal<2 or r.wireTotal>278528 or r.offset+Length(r.bytes)>r.wireTotal then self:error("invalid wire fragment");
+   local sum:=self:wireSum(r.bytes);
+   if sum.wireA<>r.wireA or sum.wireB<>r.wireB then self:error("wire fragment checksum");
+   if r.offset=0 then begin
+    if h and StrEqual(r.token,h.token) then self:error("duplicate wire start");
+    self.wireState:=nil;h:=nil;GC();
+    h:={token:Clone(r.token),offset:0,mode:'input,total:r.wireTotal,bytes:nil};self.wireState:=h;
+    if r.command='inline then begin
+     if Length(r.bytes)<>h.total then self:error("incomplete inline wire call");
+     return self:wireExecute(h,r.bytes);
+    end;
+    // Includes the receive buffer plus an allowance for decoded NSOF, in
+    // addition to the reserve needed to report failure and keep Dock alive.
+    self:heap(h.total*3+32768);
+    h.bytes:=MakeBinary(h.total,'binary);
+   end;
+   if r.command<>'push or not h or not StrEqual(r.token,h.token) or h.mode<>'input or h.offset<>r.offset or h.total<>r.wireTotal then self:error("wire input order");
+   BinaryMunger(h.bytes,r.offset,Length(r.bytes),r.bytes,0,Length(r.bytes));
+   h.offset:=h.offset+Length(r.bytes);
+   self:wireWatch(h);
+   return {ok:true,wireToken:h.token,wireOffset:h.offset};
+  end;
+  if not h or not StrEqual(r.token,h.token) or h.offset<>r.offset then self:error("wire token/offset");
+  if r.command='commit and h.mode='input and h.offset=h.total then return self:wireExecute(h,h.bytes);
+  if r.command='pull and h.mode='reply then return self:wireReply(h);
+  self:error("wire command/state");
+ end,
+ handle:func(request) begin
+  self.importWriteStarted:=nil;
+  if IsFrame(request) and request.action='wire then self.wirePreDispatch:=nil;
+  local importing:=IsFrame(request) and SetContains('[import,transfer],request.action);
+  local reply;
+  try reply:=if IsFrame(request) and request.action='wire then self:wire(request) else self:dispatch(request)
+  onexception |evt.ex| do begin
+   local ex:=CurrentException();local message:=ex.name&"";
+   if IsString(ex.message) then message:=ex.message
+   else if IsString(ex.data) then message:=ex.data;
+   reply:={ok:nil,message:message};
+   if IsFrame(request) and request.action='wire and IsString(request.token) and self.wireState and StrEqual(request.token,self.wireState.token) then begin
+    self.wireState.bytes:=nil;self.wireState.mode:='done;
+    if self.wirePreDispatch then begin reply.wireToken:=request.token;reply.wirePreDispatch:=true;end;
+   end;
+   if importing or (IsFrame(request) and request.action='wire) then reply.writeOutcome:=if self.importWriteStarted then "unknown" else "notWritten";
+  end;
+  return reply;
+ end,
+ dock:func(request) begin
+  if not IsFrame(request) or not SetContains('[info,wire],request.action) then
+   return {ok:nil,message:"Install the matching NCX extension for checked Dock transfer.",writeOutcome:"notWritten"};
+  return self:handle(request);
+ end
+});

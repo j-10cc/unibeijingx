@@ -1,0 +1,202 @@
+// Local QA package. Replay real pen paths through the same NewtonScript engine.
+DefGlobalVar('ubxBenchB, LoadBinary("B.bin"));
+DefGlobalVar('ubxBenchC, LoadBinary("C.bin"));
+DefGlobalVar('ubxBenchQueries, LoadBinary("Queries.bin"));
+DefGlobalVar('ubxBenchRepair, nil);
+DefGlobalVar('ubxBenchLevel1, nil);
+DefGlobalVar('ubxBenchLevel2, nil);
+DefGlobalVar('ubxBenchAdaptive, nil);
+
+
+DefGlobalVar('ubxBenchReportLine, {
+    _proto: protoStaticText,
+    viewFont: {family: 'espy, face: 0, size: 12},
+    text: "",
+    ViewSetupDoneScript: func() begin self:Parent().rows[self.row] := self; end,
+});
+
+{
+    installScript: func(part) begin
+        local run := Clone(part.runner);
+        run:start();
+    end,
+    runner: {
+        engine: ubxHandwritingPad,
+        dictionaries: [ubxBenchB, ubxBenchC],
+        shapeData: ubxHandwritingShapeData,
+        data: ubxBenchQueries,
+        level1Data: ubxBenchLevel1,
+        level2Data: ubxBenchLevel2,
+        adaptive: ubxBenchAdaptive,
+        count: 0,
+        connected: nil,
+        repair: ubxBenchRepair,
+        modeCount: 2,
+        offset: 2,
+        completed: 0,
+        repeats: 3,
+        durations: nil,
+        durationsByLevel: nil,
+        mismatches: nil,
+        report: nil,
+
+        start: func() begin
+            self.engine := Clone(self.engine);
+            self.connected := Length(self.shapeData) > 8;
+            if self.repair then begin
+                self.modeCount := self.repair;
+                self.repeats := 1;
+            end;
+            if self.level1Data then self.repeats := 1;
+            if self.level2Data then self.modeCount := 3;
+            self.durations := [[], [], [], []];
+            self.durationsByLevel := [[[], [], []], [[], [], []]];
+            self.mismatches := [0, 0, 0, 0];
+            self.count := :word(0);
+            self.report := BuildContext(Clone(self.reportTemplate));
+            self.report:Open();
+            :display();
+            :schedule();
+        end,
+
+        word: func(offset) begin
+            return ExtractByte(self.data, offset)*256 + ExtractByte(self.data, offset+1);
+        end,
+
+        schedule: func() begin
+            AddDelayedCall(func(run) run:step(), [self], 30);
+        end,
+
+        step: func() begin
+            try begin
+                local finish := Min(self.count, self.completed+4);
+                while self.completed < finish do begin
+                    :oneSample();
+                    self.completed := self.completed+1;
+                end;
+                :display();
+                if self.completed < self.count then :schedule();
+            end onexception |evt.ex| do begin
+                local error := CurrentException();
+                SetValue(self.report.rows[0], 'text,
+                    "Error " & NumberStr(error.data.errorCode) &
+                    " after " & NumberStr(self.completed) & " samples");
+            end;
+        end,
+
+        oneSample: func() begin
+            local header := self.offset;
+            local offset := header+2+10*self.modeCount;
+            local level := nil;
+            if self.level2Data then begin
+                level := ExtractByte(self.data, offset)-1;
+                offset := offset+1;
+            end;
+            local count := ExtractByte(self.data, offset);
+            offset := offset+1;
+            local strokes := [];
+            for i := 1 to count do begin
+                local points := :word(offset);
+                offset := offset+2;
+                local path := [];
+                for k := 1 to 2*points do begin
+                    AddArraySlot(path, ExtractByte(self.data, offset));
+                    offset := offset+1;
+                end;
+                AddArraySlot(strokes, path);
+            end;
+            self.offset := offset;
+            for run := 0 to self.modeCount-1 do begin
+                local mode := (self.completed+run) mod self.modeCount;
+                if self.level2Data then begin
+                    self.engine.data := if not self.adaptive and mode = 1 then self.dictionaries[1] else self.level1Data;
+                    self.engine.secondaryData := if mode = 2 or (self.adaptive and mode = 1) then self.level2Data else nil;
+                    self.engine.adaptiveSecondary := self.adaptive and mode = 2;
+                    self.engine.repairMode := 4;
+                end else if self.level1Data then begin
+                    self.engine.data := if mode = 0 then self.dictionaries[1] else self.level1Data;
+                    self.engine.repairMode := 4;
+                end else begin
+                    self.engine.data := self.dictionaries[if self.connected or self.repair then 1 else mode];
+                    self.engine.shapeData := if self.connected and mode = 1 then self.shapeData else nil;
+                    self.engine.repairMode := if self.repair = 3 then [nil, 2, 4][mode]
+                        else if self.repair and mode <> 0 then mode else nil;
+                end;
+                if self.completed = 0 then self.engine:recognize(strokes);
+                local result := nil;
+                local start := Ticks();
+                for rep := 1 to self.repeats do result := self.engine:recognize(strokes);
+                local ticks := Ticks()-start;
+                local times := if self.level2Data then self.durationsByLevel[level][mode]
+                    else self.durations[mode];
+                local index := 0;
+                while index < Length(times) and times[index] <= ticks do index := index+1;
+                ArrayInsert(times, ticks, index);
+                local same := true;
+                for k := 0 to 4 do begin
+                    local expected := :word(header+2+10*mode+2*k);
+                    local actual := if k < Length(result) then result[k] else 0;
+                    if expected <> actual then same := nil;
+                end;
+                if not same then self.mismatches[mode] := self.mismatches[mode]+1;
+            end;
+        end,
+
+        millis: func(samples, percent) begin
+            if Length(samples) = 0 then return "-";
+            local index := (Length(samples)*percent+99) div 100 - 1;
+            return NumberStr((samples[index]*1000 + 30*self.repeats) div (60*self.repeats));
+        end,
+
+        display: func() begin
+            local report := self.report.rows;
+            SetValue(report[0], 'text, if self.level2Data then "CASIA GB2312 / P95: level 1, level 2"
+                else if self.level1Data then
+                "CASIA handwriting / GB2312 level 1" else "CASIA handwriting / full GB2312");
+            SetValue(report[1], 'text,
+                NumberStr(self.completed) & " / " & NumberStr(self.count) & " samples" &
+                (if self.completed = self.count then "   Complete" else ""));
+            if self.completed > 0 then begin
+                local mismatch := "Rank mismatches";
+                for i := 0 to self.modeCount-1 do begin
+                    local mode := if self.adaptive then ["Level 1 only", "One slot", "Adaptive"][i]
+                    else if self.level2Data then ["Level 1 only", "Full", "Tiered"][i]
+                    else if self.level1Data then ["Full", "Level 1"][i]
+                    else if self.repair = 3 then ["C", "One edit", "Fast edit"][i]
+                    else if self.repair then ["C", "Split", "One edit", "Split + edit"][i]
+                    else if self.connected then
+                        (if i = 0 then "C" else "C + shape")
+                    else (if i = 0 then "B" else "C");
+                    local times := if self.level2Data then
+                        "   " & :millis(self.durationsByLevel[0][i],95) &
+                        " / " & :millis(self.durationsByLevel[1][i],95) & " ms"
+                    else "   P50 " & :millis(self.durations[i],50) &
+                        " ms   P95 " & :millis(self.durations[i],95) & " ms";
+                    SetValue(report[i+2], 'text, mode & times);
+                    mismatch := mismatch & (if i = 0 then "   " else " / ") &
+                        NumberStr(self.mismatches[i]);
+                end;
+                SetValue(report[self.modeCount+2], 'text, mismatch);
+                if self.level2Data then SetValue(report[6], 'text,
+                    "Samples   L1 " & NumberStr(Length(self.durationsByLevel[0][0])) &
+                    " / L2 " & NumberStr(Length(self.durationsByLevel[1][0])));
+            end;
+        end,
+
+        reportTemplate: {
+            _proto: protoFloater,
+            viewBounds: {left: 12, top: 70, right: 308, bottom: 238},
+            rows: nil,
+            ViewSetupFormScript: func() begin self.rows := [nil, nil, nil, nil, nil, nil, nil]; end,
+            stepChildren: [
+                {_proto: ubxBenchReportLine, row: 0, viewBounds: {left: 9, top: 6, right: 278, bottom: 24}},
+                {_proto: ubxBenchReportLine, row: 1, viewBounds: {left: 9, top: 28, right: 278, bottom: 46}},
+                {_proto: ubxBenchReportLine, row: 2, viewBounds: {left: 9, top: 51, right: 278, bottom: 69}},
+                {_proto: ubxBenchReportLine, row: 3, viewBounds: {left: 9, top: 73, right: 278, bottom: 91}},
+                {_proto: ubxBenchReportLine, row: 4, viewBounds: {left: 9, top: 97, right: 278, bottom: 115}},
+                {_proto: ubxBenchReportLine, row: 5, viewBounds: {left: 9, top: 119, right: 278, bottom: 137}},
+                {_proto: ubxBenchReportLine, row: 6, viewBounds: {left: 9, top: 143, right: 278, bottom: 161}},
+            ],
+        },
+    },
+};

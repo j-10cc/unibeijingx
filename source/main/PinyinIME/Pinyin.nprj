@@ -1,8 +1,8 @@
 {
     name: "Pinyin IME:UBX",
-    copyright: "Copyright 2026 UniBeijingX contributors; dictionary data under MIT licenses",
+    copyright: "Copyright 2026 UniBeijingX contributors; Pinyin data under MIT; handwriting data under Arphic Public License",
     platform: "Newton 2.1",
     parts: [
-        { main: "Main.newt", files: ["Dictionary.newt", "Icon.newt"] }
+        { main: "Main.newt", files: ["Dictionary.newt", "Icon.newt", "HandwritingMatcher.newt", "Handwriting.newt", "PhraseMatcher.newt", "SingleCandidates.newt", "PhrasePad.newt"] }
     ]
 }

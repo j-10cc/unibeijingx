@@ -1,0 +1,126 @@
+// Replay the same pen paths through the installed preview and its original matcher.
+DefGlobalVar('ubxTenCandidateQueries, LoadBinary("Queries.bin"));
+DefGlobalVar('ubxTenReportLine, {
+    _proto: protoStaticText,
+    viewFont: {family: 'espy, face: 0, size: 12},
+    text: "",
+    ViewSetupDoneScript: func() begin self:Parent().lines[self.row] := self; end,
+});
+
+{
+    installScript: func(part) begin
+        local run := Clone(part.runner);
+        run:start();
+    end,
+    runner: {
+        data: ubxTenCandidateQueries,
+        engine: nil,
+        report: nil,
+        times: nil,
+        count: 0,
+        completed: 0,
+        offset: 2,
+        mismatches: nil,
+
+        word: func(offset) ExtractByte(self.data, offset)*256+ExtractByte(self.data, offset+1),
+
+        start: func() begin
+            self.report := BuildContext(Clone(self.reportTemplate));
+            self.report:Open();
+            local installed := GetGlobalVar('|ubxPinyinPart:UBX|);
+            local pad := if installed then installed.theForm.handwritingPad else nil;
+            if not pad or not pad.singleCandidates then begin
+                SetValue(self.report.lines[0], 'text, "Ten-candidate preview is missing");
+                return nil;
+            end;
+            self.engine := Clone(pad);
+            self.times := [[[], []], [[], []]];
+            self.mismatches := [0, 0];
+            self.count := :word(0);
+            :step();
+        end,
+
+        step: func() begin
+            try begin
+                local stop := Min(self.count, self.completed+4);
+                while self.completed < stop do begin
+                    :sample();
+                    self.completed := self.completed+1;
+                end;
+                :display();
+                if self.completed < self.count then AddDelayedCall(func(run) run:step(), [self], 20);
+            end onexception |evt.ex| do
+                SetValue(self.report.lines[0], 'text,
+                    "Error " & NumberStr(CurrentException().data.errorCode) &
+                    " after " & NumberStr(self.completed) & " samples");
+        end,
+
+        sample: func() begin
+            local header := self.offset;
+            local level := ExtractByte(self.data, header+42)-1;
+            local count := ExtractByte(self.data, header+43);
+            self.offset := header+44;
+            local strokes := [];
+            for i := 1 to count do begin
+                local points := :word(self.offset);
+                self.offset := self.offset+2;
+                local path := [];
+                for n := 1 to 2*points do begin
+                    AddArraySlot(path, ExtractByte(self.data, self.offset));
+                    self.offset := self.offset+1;
+                end;
+                AddArraySlot(strokes, path);
+            end;
+            local engine := self.engine;
+            for run := 0 to 1 do begin
+                local mode := (self.completed+run) mod 2;
+                local start := Ticks();
+                local ranks := if mode = 0 then engine.repair:recognizeEdit(engine, strokes)
+                    else engine:recognize(strokes);
+                local ticks := Ticks()-start;
+                local times := self.times[level][mode];
+                local index := 0;
+                while index < Length(times) and times[index] <= ticks do index := index+1;
+                ArrayInsert(times, ticks, index);
+                local same := Length(ranks) <= 10;
+                for i := 0 to 9 do
+                    if (if i < Length(ranks) then ranks[i] else 0) <> :word(header+2+20*mode+2*i) then
+                        same := nil;
+                if not same then self.mismatches[mode] := self.mismatches[mode]+1;
+            end;
+        end,
+
+        millis: func(samples) begin
+            if Length(samples) = 0 then return "-";
+            local index := (95*Length(samples)+99) div 100-1;
+            return NumberStr((1000*samples[index]+30) div 60);
+        end,
+
+        display: func() begin
+            local lines := self.report.lines;
+            SetValue(lines[0], 'text, "CASIA   P95 (ms)   Five / Ten");
+            SetValue(lines[1], 'text, NumberStr(self.completed) & " / " & NumberStr(self.count) &
+                (if self.completed = self.count then "   Complete" else ""));
+            for level := 0 to 1 do
+                SetValue(lines[level+2], 'text, "Level " & NumberStr(level+1) & "   " &
+                    :millis(self.times[level][0]) & " / " & :millis(self.times[level][1]) &
+                    "   n=" & NumberStr(Length(self.times[level][0])));
+            SetValue(lines[4], 'text,
+                "Rank mismatches   " & NumberStr(self.mismatches[0]) & " / " & NumberStr(self.mismatches[1]));
+        end,
+
+        reportTemplate: {
+            _proto: protoFloater,
+            viewBounds: {left: 12, top: 70, right: 308, bottom: 194},
+            lines: nil,
+            ViewSetupFormScript: func() begin self.lines := [nil, nil, nil, nil, nil]; end,
+            stepChildren: [
+                {_proto: ubxTenReportLine, row: 0, viewBounds: {left: 9, top: 6, right: 278, bottom: 24}},
+                {_proto: ubxTenReportLine, row: 1, viewBounds: {left: 9, top: 28, right: 278, bottom: 46}},
+                {_proto: ubxTenReportLine, row: 2, viewBounds: {left: 9, top: 50, right: 278, bottom: 68}},
+                {_proto: ubxTenReportLine, row: 3, viewBounds: {left: 9, top: 72, right: 278, bottom: 90}},
+                {_proto: ubxTenReportLine, row: 4, viewBounds: {left: 9, top: 94, right: 278, bottom: 112}},
+            ],
+        },
+    },
+};

@@ -1,0 +1,113 @@
+// Bounded Notes file operations. One decoded record/dependency group, no text
+// fragments, staging soup, whole snapshot or cached copy of application data.
+DefGlobalVar('ubxTransferProto,{
+ codec:nil,session:nil,listing:nil,
+ error:func(s) Throw('|evt.ex.msg|,"File transfer: "&s),
+ scope:func(kinds) begin
+  if not IsArray(kinds) or Length(kinds)=0 or Length(kinds)>4 then self:error("application scope");
+  local seen:=[];foreach k in kinds do begin
+   if k<>'notes or SetContains(seen,k) then self:error("application scope");AddArraySlot(seen,k);
+  end;return seen;
+ end,
+ file:func(f,kinds) begin
+  if not IsFrame(f) or f.action<>'import or f.kind<>'notes or not SetContains(kinds,f.kind) then self:error("record application");
+  return f;
+ end,
+ target:func(r) begin
+  if not IsInteger(r.storeSignature) and r.hostRevision=1 then self:error("Confirm the target store in the matching NCX before importing.");
+  local target:=GetDefaultStore();
+  if IsInteger(r.storeSignature) and target:GetSignature()<>r.storeSignature then self:error("Default storage changed; nothing was cleared or written by this request.");
+  return self.codec.bridge:writable(target:GetSignature());
+ end,
+ mounts:func() begin
+  local a:=[];foreach s in GetStores() do AddArraySlot(a,{signature:s:GetSignature(),readOnly:s:IsReadOnly(),store:s});return a;
+ end,
+ sameMounts:func(old) begin
+  local current:=self:mounts();if Length(current)<>Length(old) then return nil;
+  foreach a in old do begin
+   local found:=nil;foreach b in current do if a.signature=b.signature and a.readOnly=b.readOnly and a.store=b.store then found:=true;
+   if not found then return nil;
+  end;return true;
+ end,
+ dispatch:func(r) begin
+  if r.command='check then begin
+   self:target(r);
+   local f:=Clone(self:file(r.file,self:scope(r.clearKinds)));f.replacementConfirmed:=true;
+   self.codec.replacement:prepareFile(f);self.codec.bridge:heap(32768);return {ok:true};
+  end;
+  if not IsString(r.token) or StrLen(r.token)=0 or StrLen(r.token)>64 then self:error("operation token");
+  if r.command='start then begin
+   if r.replacementConfirmed<>true then self:error("clearing warning must be confirmed");
+   // A fresh, explicitly confirmed replacement may abandon an old session.
+   // The same token must never repeat the destructive start.
+   if self.session and StrEqual(self.session.token,r.token) then self:error("duplicate start; do not replay");
+   local kinds:=self:scope(r.clearKinds);self.listing:=nil;GC();
+   local store:=self:target(r);local mounts:=self:mounts();
+   local largest:=r.largestUnitBytes;
+   if r.hostRevision=1 and (not IsInteger(largest) or largest<1 or largest>278528) then self:error("Invalid record memory budget; nothing was cleared.");
+   self.codec.bridge:heap(32768+(if IsInteger(largest) then largest*3 else 0));
+   local plan:=self.codec.replacement:clearPlanOn(kinds,store);
+   self.session:={token:Clone(r.token),kinds:kinds,store:store,mounts:mounts,next:0,clear:plan,clearStep:0};return {ok:true,pendingClear:true};
+  end;
+  local h:=self.session;
+  if not h or not StrEqual(h.token,r.token) then self:error("operation missing; do not replay");
+  if r.command='abort then begin self.session:=nil;GC();return {ok:true};end;
+  if not self:sameMounts(h.mounts) or GetDefaultStore():GetSignature()<>h.store:GetSignature() then begin
+   self.session:=nil;self:error("Storage changed during import; operation stopped. Inspect the previously confirmed progress before retrying.");
+  end;
+  if r.command='clear then begin
+   if not h.clear or r.index<>h.clearStep then self:error("clear order");
+   // Native soup notification and cursor caches accumulate during clearing.
+   // Reclaim them at each batch boundary, even above the admission floor.
+   GC();self.codec.bridge:heap(32768);
+   local reply:=self.codec.replacement:clearBatch(h.clear);h.clearStep:=h.clearStep+1;
+   if not reply.pendingClear then h.clear:=nil;
+   return reply;
+  end;
+  if h.clear then self:error("clear incomplete");
+  if r.command='finish then begin self.session:=nil;GC();return {ok:true};end;
+  if not SetContains('[apply,skip],r.command) or not IsInteger(r.index) or r.index<>h.next then self:error("record order");
+  if r.command='skip then return {ok:true};
+  local f:=self:file(r.file,h.kinds);local reply;
+  self.codec.importTarget:=h.store;
+  try reply:=self.codec.replacement:importFile(f) onexception |evt.ex| do begin self.codec.importTarget:=nil;Rethrow();end;
+  self.codec.importTarget:=nil;return reply;
+ end,
+ handle:func(r) begin
+  local reply;
+  try reply:=self:dispatch(r) onexception |evt.ex| do begin
+   local ex:=CurrentException();local message:=if IsString(ex.message) then ex.message else if IsString(ex.data) then ex.data else ex.name&"";
+   local known:=not self.codec.bridge.importWriteStarted;
+   reply:={ok:nil,message:message,recordFailure:r.command='apply and self.session<>nil,writeOutcome:if known then "notWritten" else "unknown"};
+  end;
+  // A receipt consumes one unit, including a known record failure. Unknown
+  // receipts stop the host; they are never a licence to retry this same index.
+  if SetContains('[apply,skip],r.command) and self.session and StrEqual(self.session.token,r.token) and r.index=self.session.next then self.session.next:=self.session.next+1;
+  return reply;
+ end,
+ list:func(r) begin
+  if not IsString(r.token) or StrLen(r.token)=0 or StrLen(r.token)>64 or not IsInteger(r.offset) or r.offset<0 then self:error("list token/offset");
+  local soups:=self.codec.bridge:soups(r.kind);
+  if r.offset=0 then self.listing:={token:Clone(r.token),kind:r.kind,soupIndex:0,cursor:nil,topicIndex:0,position:0};
+  local h:=self.listing;
+  if not h or not StrEqual(h.token,r.token) or h.kind<>r.kind or h.position<>r.offset then self:error("list expired; refresh from the beginning");
+  local rows:=[];
+  while h.soupIndex<Length(soups) do begin
+   local soup:=soups[h.soupIndex];
+   if not h.cursor then h.cursor:=GetUnionSoup(soup):Query(nil);
+   local e:=h.cursor:Entry();
+   if not e then begin h.cursor:=nil;h.soupIndex:=h.soupIndex+1;h.topicIndex:=0;end
+   else if r.kind='todos then begin
+    if not IsArray(e.topics) then self:error("invalid To Do container");
+    if h.topicIndex>=Length(e.topics) then begin h.cursor:Next();h.topicIndex:=0;end
+    else begin
+     AddArraySlot(rows,self.codec.bridge:descriptor(r.kind,soup,e,e.topics[h.topicIndex]));h.topicIndex:=h.topicIndex+1;h.position:=h.position+1;
+    end;
+   end else begin
+    AddArraySlot(rows,self.codec.bridge:descriptor(r.kind,soup,e,nil));h.cursor:Next();h.position:=h.position+1;
+   end;
+   if Length(rows)>=50 then return {ok:true,rows:rows,next:h.position};
+  end;
+  self.listing:=nil;return {ok:true,rows:rows,next:nil};
+ end
+});

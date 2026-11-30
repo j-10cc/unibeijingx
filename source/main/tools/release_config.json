@@ -1,20 +1,20 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "packages": {
     "Font-Lite.pkg": {
       "component": "UniBeijingX/font-lite",
       "project": "Font.nprj",
       "output": "Font.pkg",
-      "bytes": 822304,
-      "sha256": "64f1d81184d8405a9de8836619515d0f3bf9400ab1680b9e6ba944b09d21edb1",
+      "bytes": 828008,
+      "sha256": "fb0ac651e8f9ab699aae34d34a5bc5b8c67760a63b309795b8a48667ef13ae4e",
       "creation_time": 3875212800
     },
     "Font-Full.pkg": {
       "component": "UniBeijingX/font-full",
       "project": "Font.nprj",
       "output": "Font.pkg",
-      "bytes": 1592272,
-      "sha256": "a42dca72cacd676ac8af6e1e09ad18d02f04f072cdfcd966cbf1d9c71bfbec81",
+      "bytes": 1597976,
+      "sha256": "b2d800851e3415fc6c3c84b60bd510a245f35f1b2f3d18754252352fa7a48028",
       "creation_time": 3875212800
     },
     "ChineseRegion.pkg": {
@@ -29,9 +29,16 @@
       "component": "PinyinIME",
       "project": "Pinyin.nprj",
       "output": "Pinyin.pkg",
-      "bytes": 436208,
-      "sha256": "a325a6219d0f214248e6ee8ff227ff6465f2a29c7a1f30553cf33314e2c9f822",
+      "revision": 3,
+      "bytes": 601416,
+      "sha256": "6b90878fda931155e0ca0aa7b9402eb087ded484bfd08dd4bd8fd5babf23a241",
       "creation_time": 3874963231
     }
+  },
+  "encoding": {
+    "version": "0.4.16",
+    "host_build": 70,
+    "device_build": 49,
+    "creation_time": 3875778000
   }
 }

@@ -1,0 +1,229 @@
+// C direction features, one-stroke alignment, and first-level priority.
+DefGlobalVar('ubxHandwritingEditMatcher, {
+    editCosts: func(engine, strokes) begin
+        // Reuse cost rows for repeated stroke codes and positions within this character.
+        local byCode := [];
+        SetLength(byCode, 256);
+        local byPosition := [];
+        SetLength(byPosition, 16);
+        local directions := [];
+        local positions := [];
+        foreach stroke in engine:describe(strokes) do begin
+            local code := stroke[0];
+            local length := code div 64;
+            local directionCost := byCode[code];
+            if not directionCost then begin
+                // In the packed C dictionary, code zero is the only length-zero code.
+                directionCost := [2*length];
+                SetLength(directionCost, 64);
+                local gaps := [];
+                for last := 0 to 7 do begin
+                    local lastCost := if length > 0 then engine:difference((code div 8) mod 8, last) else 0;
+                    for first := 0 to 7 do
+                        AddArraySlot(gaps, lastCost +
+                            (if length > 0 then engine:difference(code mod 8, first) else 0));
+                end;
+                for targetLength := 1 to 3 do begin
+                    local lengthCost := 2*Abs(length-targetLength);
+                    foreach gap in gaps do AddArraySlot(directionCost, lengthCost+gap);
+                end;
+                byCode[code] := directionCost;
+            end;
+            local position := stroke[1]+4*stroke[2];
+            local positionCost := byPosition[position];
+            if not positionCost then begin
+                positionCost := [];
+                for i := 0 to 15 do
+                    AddArraySlot(positionCost, Abs(stroke[1]-(i mod 4))+Abs(stroke[2]-(i div 4)));
+                byPosition[position] := positionCost;
+            end;
+            AddArraySlot(directions, directionCost);
+            AddArraySlot(positions, positionCost);
+        end;
+        return [directions, positions];
+    end,
+
+    rankExactEdit: func(engine, data, count, costs, capacity, limit) begin
+        local directions := costs[0];
+        local positions := costs[1];
+        local ranks := [];
+        local step := 2+count+((count+1) div 2);
+        local offset := engine:dictionaryOffset(data, count);
+        local stop := engine:dictionaryOffset(data, count+1);
+        while offset < stop do begin
+            local index := 0;
+            local codeOffset := offset+2;
+            local positionStart := codeOffset+count;
+            local score := 0;
+            while index < count and score <= limit do begin
+                local packed := ExtractByte(data, positionStart+(index div 2));
+                local pos := if index mod 2 = 0 then packed mod 16 else packed div 16;
+                score := score+directions[index][ExtractByte(data, codeOffset+index)]+positions[index][pos];
+                index := index+1;
+            end;
+            if score <= limit then begin
+                engine:keepShapeCandidate(ranks, capacity, score,
+                    ExtractByte(data, offset)*256+ExtractByte(data, offset+1));
+                if Length(ranks) = capacity then limit := ranks[capacity-1][0]-1;
+            end;
+            offset := offset+step;
+        end;
+        return ranks;
+    end,
+
+    rankAdjacentEdit: func(engine, data, input, maximum, costs, capacity, ceiling) begin
+        local directions := costs[0];
+        local positions := costs[1];
+        local ranks := [];
+        for count := Max(1, input-1) to Min(maximum, input+1) do
+            if count <> input then begin
+                local aligned := Min(input, count);
+                local skipQuery := if input > count then 1 else 0;
+                local skipTemplate := 1-skipQuery;
+                local step := 2+count+((count+1) div 2);
+                local offset := engine:dictionaryOffset(data, count);
+                local stop := engine:dictionaryOffset(data, count+1);
+                local limitScore := if Length(ranks) = capacity then ranks[capacity-1][0] else ceiling;
+                local limit := (((limitScore+1)*aligned-1) div 64)-6;
+                while offset < stop and limit >= 0 do begin
+                    local plain := 0;
+                    local skipped := 0;
+                    local index := 0;
+                    local codeOffset := offset+2;
+                    local positionStart := codeOffset+count;
+                    while index < aligned and (plain <= limit or skipped <= limit) do begin
+                        local packed := ExtractByte(data, positionStart+(index div 2));
+                        local low := index mod 2 = 0;
+                        local pos := if low then packed mod 16 else packed div 16;
+                        local code := ExtractByte(data, codeOffset+index);
+                        local shiftedCode := code;
+                        local shiftedPos := pos;
+                        if skipTemplate = 1 then begin
+                            shiftedCode := ExtractByte(data, codeOffset+index+1);
+                            shiftedPos := if low then packed div 16 else
+                                ExtractByte(data, positionStart+(index div 2)+1) mod 16;
+                        end;
+                        local shifted := index+skipQuery;
+                        // Costs are nonnegative, so neither path can recover once both exceed the limit.
+                        skipped := (if plain < skipped then plain else skipped) +
+                            directions[shifted][shiftedCode]+positions[shifted][shiftedPos];
+                        plain := plain+directions[index][code]+positions[index][pos];
+                        index := index+1;
+                    end;
+                    local score := if plain < skipped then plain else skipped;
+                    if score <= limit then begin
+                        engine:keepShapeCandidate(ranks, capacity, (64*(score+6)) div aligned,
+                            ExtractByte(data, offset)*256+ExtractByte(data, offset+1));
+                        if Length(ranks) = capacity then
+                            limit := (((ranks[capacity-1][0]+1)*aligned-1) div 64)-6;
+                    end;
+                    offset := offset+step;
+                end;
+            end;
+        return ranks;
+    end,
+
+    rankEdit: func(engine, data, count, costs) begin
+        local maximum := ExtractByte(data, 5);
+        local exact := if count <= maximum then :rankExactEdit(engine, data, count, costs, 5, 32767) else [];
+        // The adjacent buckets cannot duplicate a label in the exact bucket.
+        local adjacent := :rankAdjacentEdit(engine, data, count, maximum, costs, 5-Min(3, Length(exact)), 32767);
+        return [exact, adjacent];
+    end,
+
+    editLabels: func(engine, ranks) begin
+        return engine:mergeCandidates(foreach item in ranks[0] collect item[1],
+            foreach item in ranks[1] collect item[1]);
+    end,
+
+    primaryCost: func(ranks, label, count) begin
+        foreach item in ranks[0] do
+            if item[1] = label then return (64*item[0]) div count;
+        foreach item in ranks[1] do
+            if item[1] = label then return item[0];
+    end,
+
+    weakPrimary: func(ranks, count) begin
+        local exact := ranks[0];
+        local adjacent := ranks[1];
+        local a := if Length(exact) > 0 then (64*exact[0][0]) div count else 32767;
+        local b := if Length(adjacent) > 0 then adjacent[0][0] else 32767;
+        local best := Min(a, b);
+        // In units of 1/64 per stroke: best at least 2.75, runner-up within 0.5.
+        if best < 176 then return nil;
+        local runner := if a <= b then
+            Min(b, if Length(exact) > 1 then (64*exact[1][0]) div count else 32767)
+            else Min(a, if Length(adjacent) > 1 then adjacent[1][0] else 32767);
+        return runner-best <= 32;
+    end,
+
+    supplementWeakEdit: func(engine, data, count, costs, primaryRanks, primary, lastCost) begin
+        // The original fifth-slot rule remains the prerequisite for using both slots.
+        local originalLimit := Min(192, lastCost-65);
+        local fifthLimit := Min(192, lastCost-33);
+        local fourthLimit := Min(192, :primaryCost(primaryRanks, primary[3], count)-33);
+        local ceiling := Max(fifthLimit, fourthLimit);
+        local maximum := ExtractByte(data, 5);
+        local exact := if count <= maximum then
+            :rankExactEdit(engine, data, count, costs, 2, (((ceiling+1)*count-1) div 64)) else [];
+        local secondary := [];
+        foreach item in exact do AddArraySlot(secondary, [(64*item[0]) div count, item[1]]);
+        if Length(secondary) = 2 then ceiling := secondary[1][0];
+        local adjacent := :rankAdjacentEdit(engine, data, count, maximum, costs, 2, ceiling);
+        foreach item in adjacent do engine:keepShapeCandidate(secondary, 2, item[0], item[1]);
+        if Length(secondary) = 0 then return primary;
+        local best := secondary[0];
+        if Length(secondary) = 2 and best[0] <= originalLimit and secondary[1][0] <= fourthLimit then begin
+            primary[3] := best[1];
+            primary[4] := secondary[1][1];
+        end else if best[0] <= fifthLimit then primary[4] := best[1];
+        return primary;
+    end,
+
+    supplementEdit: func(engine, data, count, costs, primaryRanks, primary) begin
+        if Length(primary) < 5 then begin
+            local fallback := :editLabels(engine, :rankEdit(engine, data, count, costs));
+            foreach label in fallback do
+                if Length(primary) < 5 then AddArraySlot(primary, label);
+            return primary;
+        end;
+        // Protect the first four entries. Except for a zero-cost match, the
+        // fifth needs an advantage of over one unit per stroke and a cost at most three.
+        local lastCost := :primaryCost(primaryRanks, primary[4], count);
+        if lastCost = 0 then return primary;
+        local ceiling := Max(0, Min(192, lastCost-65));
+        if engine.adaptiveSecondary and :weakPrimary(primaryRanks, count) then
+            return :supplementWeakEdit(engine, data, count, costs, primaryRanks, primary, lastCost);
+
+        local maximum := ExtractByte(data, 5);
+        local exact := if count <= maximum then
+            :rankExactEdit(engine, data, count, costs, 1, (((ceiling+1)*count-1) div 64)) else [];
+        local best := if Length(exact) > 0 then [(64*exact[0][0]) div count, exact[0][1]] else nil;
+        if best then begin
+            if best[0] = 0 then begin
+                primary[4] := best[1];
+                return primary;
+            end;
+            ceiling := best[0];
+        end;
+        local adjacent := :rankAdjacentEdit(engine, data, count, maximum, costs, 1, ceiling);
+        if Length(adjacent) > 0 then begin
+            local match := adjacent[0];
+            if not best or match[0] < best[0] or (match[0] = best[0] and match[1] < best[1]) then best := match;
+        end;
+        if best then primary[4] := best[1];
+        return primary;
+    end,
+
+    recognizeEdit: func(engine, strokes) begin
+        local count := Length(strokes);
+        local secondary := engine.secondaryData;
+        local maximum := ExtractByte(engine.data, 5);
+        if secondary then maximum := Max(maximum, ExtractByte(secondary, 5));
+        if count = 0 or count > maximum+1 then return [];
+        local costs := :editCosts(engine, strokes);
+        local ranks := :rankEdit(engine, engine.data, count, costs);
+        local primary := :editLabels(engine, ranks);
+        return if secondary then :supplementEdit(engine, secondary, count, costs, ranks, primary) else primary;
+    end,
+});

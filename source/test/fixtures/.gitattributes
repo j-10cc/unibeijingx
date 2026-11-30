@@ -1,0 +1,3 @@
+# Keep standard exchange fixtures byte-exact, including CRLF and folded lines.
+*.ics -text whitespace=cr-at-eol
+*.vcf -text whitespace=cr-at-eol

@@ -1,0 +1,104 @@
+// Read-only content preflight. System IDs, timestamps and layout caches are
+// outside the text exchange contract; user content and custom fields are not.
+DefGlobalVar('ubxLosslessProto,{
+ error:func(path,message) Throw('|evt.ex.msg|,"Lossless export: "&path&": "&message),
+ // Read-only compatibility for metadata on existing records; never selects a write target.
+ storedSourceMarker:func(m) begin
+  if IsFrame(m) and m.version=2 then begin
+   if Length(m)<>9 or not IsArray(m.fields) or Length(m.fields)>100 or not (m.complete=nil or m.complete=true) then self:error("onlineSync","invalid v2 metadata");
+   foreach k in '[owner,key,part,operation,digest,baseline] do if not IsString(m.(k)) or StrLen(m.(k))=0 or StrLen(m.(k))>80 then self:error("onlineSync","invalid v2 identity");
+   foreach field in m.fields do if not IsString(field) or StrLen(field)=0 or StrLen(field)>80 then self:error("onlineSync","invalid managed field");return nil;
+  end;
+  if not IsFrame(m) or Length(m)<>5 or m.version<>1 then self:error("onlineSync","invalid ownership metadata");
+  foreach k,v in m do if k<>'version then begin
+   if not SetContains('[owner,key,part,operation],k) or not IsString(v) or StrLen(v)=0 or StrLen(v)>(if k='key then 2048 else 128) then self:error("onlineSync","invalid ownership field");
+  end;
+ end,
+ empty:func(v) v=nil or (IsString(v) and StrLen(v)=0) or (IsArray(v) and Length(v)=0),
+ frame:func(e,allowed,path) begin
+  if not IsFrame(e) then self:error(path,"expected native frame");
+  foreach k,v in e do if k='|onlineSync:UBX| then self:storedSourceMarker(v) else if k='|archiveSource:UBX| and v<>nil then begin
+   if not IsFrame(v) then self:error(path&".archiveSource","invalid storage provenance");
+   foreach field,n in v do if not SetContains('[id,modified,version],field) or (n<>nil and not IsInteger(n)) then
+    self:error(path&".archiveSource","invalid storage provenance");
+  end else if not self:empty(v) and not SetContains(allowed,k) and
+   not SetContains('[_uniqueID,_modTime,_version],k) then self:error(path&"."&k,"unmapped content");
+ end,
+ folder:func(v,path) begin
+  if v<>nil and not IsSymbol(v) then self:error(path,"folder must be a native label symbol");
+ end,
+ rect:func(v,path) begin
+  if v=nil then return nil;
+  self:frame(v,'[left,top,right,bottom],path);
+  foreach k,n in v do if not IsInteger(n) then self:error(path&"."&k,"non-numeric layout value");
+ end,
+ font:func(font,normal,path) begin
+  if font=nil then return nil;
+  if not IsInteger(font) and not IsFrame(font) then self:error(path,"non-font or ink style");
+  if IsFrame(font) then begin
+   self:frame(font,'[family,size,face,ubxRomanFamily],path);
+   // Font 1.0 can persist this automatic fallback marker during native edits.
+   // It is display metadata only when it names the unchanged default family.
+   if HasSlot(font,'ubxRomanFamily) and (font.family<>'beijing or not IsSymbol(font.ubxRomanFamily) or
+    font.ubxRomanFamily<>GetFontFamilySym(normal)) then self:error(path,"invalid automatic CJK font marker");
+   if not IsSymbol(font.family) or not IsInteger(font.size) or not IsInteger(font.face) then self:error(path,"incomplete font descriptor");
+  end;
+  local family:=GetFontFamilySym(font);local base:=GetFontFamilySym(normal);
+  // Beijing is the automatic CJK display fallback used by Font-Lite/Full.
+  if GetFontFace(font)<>0 or GetFontSize(font)<>GetFontSize(normal) or
+   (family<>base and family<>'beijing) then self:error(path,"non-default font cannot be preserved in plain text");
+ end,
+ styles:func(styles,text,normal,path) begin
+  if self:empty(styles) then return nil;
+  if not IsArray(styles) or Length(styles) mod 2<>0 then self:error(path,"invalid style runs");
+  local count:=0;
+  for i:=0 to Length(styles)-1 by 2 do begin
+   local n:=styles[i];local font:=styles[i+1];
+   if not IsInteger(n) or n<0 then self:error(path,"invalid style length");
+   count:=count+n;
+   if font=nil then self:error(path,"missing font or ink style");
+   self:font(font,normal,path&"["&(i+1)&"]");
+  end;
+  if count<>StrLen(text) then self:error(path,"style lengths do not match text");
+ end,
+ paragraph:func(p,normal,proto,path) begin
+  self:frame(p,'[_proto,class,text,viewStationery,viewBounds,viewFont,styles],path);
+  if p._proto<>nil and p._proto<>proto then self:error(path&"._proto","custom paragraph prototype");
+  if not IsString(p.text) then self:error(path&".text","non-text item");
+  if p.viewStationery<>nil and p.viewStationery<>'para then self:error(path&".viewStationery","non-paragraph content");
+  if p.class<>nil and p.class<>'para then self:error(path&".class","non-paragraph class");
+  self:rect(p.viewBounds,path&".viewBounds");
+  self:font(p.viewFont,normal,path&".viewFont");
+  self:styles(p.styles,p.text,normal,path&".styles");
+ end,
+ paragraphs:func(paras,path) begin
+  if paras=nil then return nil;
+  if not IsArray(paras) then self:error(path,"expected paragraph array");
+  // Multiple free-positioned native text objects have layout semantics which
+  // a single string cannot reconstruct. Embedded CRs in one paragraph work.
+  if Length(paras)>1 then self:error(path,"multiple positioned items need a structured format");
+  local base:=GetRoot().paperroll:MakeTextNote("x",nil).data[0];
+  foreach i,p in paras do self:paragraph(p,base.viewFont,base._proto,path&"["&i&"]");
+ end,
+ note:func(e) begin
+  self:frame(e,'[class,viewStationery,data,height,timestamp,|encodingSource:UBX|],"Notes");
+  if e.height<>nil and not IsInteger(e.height) then self:error("Notes.height","non-numeric layout value");
+  if e.timestamp<>nil and not IsInteger(e.timestamp) then self:error("Notes.timestamp","non-numeric timestamp");
+  if ClassOf(e)<>'paperroll or e.viewStationery<>'paperroll then self:error("Notes","only plain paperroll notes are supported");
+  if e.|encodingSource:UBX| then self:frame(e.|encodingSource:UBX|,'[name,endings],"Notes.encodingSource");
+  self:paragraphs(e.data,"Notes.data");
+ end,
+ todoShape:func(t) begin
+  // Newton OS 2.1 AddTask's default text style is handwriting 12, face 0.
+  if not IsString(t.text) then self:error("To Do.text","non-text task");
+  // GetToDoItemsForThisDate assigns the native target-container index here.
+  // It is a view/storage index, not a text-versus-ink discriminator.
+  if t.source<>nil and (not IsInteger(t.source) or t.source<0) then self:error("To Do.source","invalid container index");
+  if t.mtgDone<>nil and t.mtgDone<>true then self:error("To Do.mtgDone","non-boolean completion state");
+  self:rect(t.viewBounds,"To Do.viewBounds");
+ end,
+ todo:func(t) begin
+  self:todoShape(t);
+  self:styles(t.styles,t.text,12291,"To Do.styles");
+ end
+});

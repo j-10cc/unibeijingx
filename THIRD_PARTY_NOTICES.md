@@ -1,6 +1,6 @@
 # 第三方字体、词库与数据声明
 
-UniBeijingX 的项目代码采用 Apache License 2.0。下面的字体及第三方材料保留各自许可；字体软件及其派生位图继续采用 SIL Open Font License 1.1。
+UniBeijingX 的项目代码采用 Apache License 2.0。下面的字体及第三方材料保留各自许可。Noto 字体及其派生位图继续采用 SIL Open Font License 1.1。
 
 ## 字体来源与修改
 
@@ -13,6 +13,7 @@ UniBeijingX 的项目代码采用 Apache License 2.0。下面的字体及第三�
 
 - **jieba 0.42.1**：[上游](https://github.com/fxsjy/jieba)，MIT 许可；使用其词频数据。
 - **pypinyin 0.55.0**：[上游](https://github.com/mozillazg/python-pinyin)，MIT 许可；用于生成汉字拼音与候选映射。
+- **Make Me a Hanzi 笔画中线**：来自 `graphics.txt`，源自 Arphic PL KaitiM GB 和 Arphic PL UKai，© 1999 Arphic Technology Co., Ltd.，保留 Arphic Public License。2026-11-18，本项目抽取 GB2312 汉字的笔画中线，转换为 C 方向、长度和位置特征，分装为 `Handwriting.bin` 和 `Secondary.bin` 随 Pinyin.pkg 发布。修改后的完整特征见 `source/main/PinyinIME/`，随包附原样授权书 `ARPHICPL.TXT`。[上游数据与许可](https://github.com/skishore/makemeahanzi/blob/master/COPYING)
 - **中国邮政地址与邮编数据**：[公开网点查询](https://iframe.chinapost.com.cn/jsp/type/institutionalsite/SiteSearchJTApi.jsp?community=ChinaPostJT)，2026-10-15 快照，覆盖大陆 31 个省级地区、363 组省市、2,867 组区县和 37,182 组地区邮编关系。该说明是来源署名，不将中国邮政数据声明为 Apache 或 MIT 授权数据。网点邮编用于辅助填写，不能代表逐门牌投递范围。
 
 - **台湾地名与邮递区号**：[中华邮政下载专区](https://subservices.post.gov.tw/post/internet/Download/index.jsp?ID=220306) 中的「3码邮递区号与行政区中心点经纬度对应表」XML，文件生成日期 2016-08-12，2026-10-23 获取。只使用地名和三位地区前缀，不含完整逐门牌 3+3 数据；来源 URL／SHA-256 记录于源码 `source/main/ChineseRegion/geodata/supplemental.json`。

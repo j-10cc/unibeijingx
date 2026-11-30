@@ -1,0 +1,74 @@
+// Feed the released first-five selection policy with prefixes of the wider
+// bucket scans. Only the temporary scores for this recognition are cached.
+DefGlobalVar('ubxHandwritingCandidateRankCache, {
+    _proto: ubxHandwritingEditMatcher,
+    primaryData: nil,
+    primaryRanks: nil,
+    secondaryRanks: nil,
+
+    editCosts: func(engine, strokes) nil,
+
+    prefix: func(ranks, capacity, ceiling) begin
+        local result := [];
+        for i := 0 to Min(capacity, Length(ranks))-1 do begin
+            if ranks[i][0] > ceiling then break;
+            AddArraySlot(result, ranks[i]);
+        end;
+        return result;
+    end,
+
+    rankExactEdit: func(engine, data, count, costs, capacity, limit) begin
+        local ranks := if data = self.primaryData then self.primaryRanks else self.secondaryRanks;
+        return :prefix(ranks[0], capacity, limit);
+    end,
+
+    rankAdjacentEdit: func(engine, data, input, maximum, costs, capacity, ceiling) begin
+        local ranks := if data = self.primaryData then self.primaryRanks else self.secondaryRanks;
+        return :prefix(ranks[1], capacity, ceiling);
+    end,
+});
+
+DefGlobalVar('ubxHandwritingSingleCandidates, {
+    cacheTemplate: ubxHandwritingCandidateRankCache,
+
+    search: func(engine, data, count, costs, ceiling) begin
+        local maximum := ExtractByte(data, 5);
+        local limit := (((ceiling+1)*count-1) div 64);
+        local exact := if count <= maximum then
+            engine.repair:rankExactEdit(engine, data, count, costs, 10, limit) else [];
+        local adjacent := engine.repair:rankAdjacentEdit(engine, data, count, maximum, costs, 10, ceiling);
+        return [exact, adjacent];
+    end,
+
+    addRanks: func(engine, best, ranks, count) begin
+        foreach item in ranks[0] do
+            engine:keepShapeCandidate(best, 10, (64*item[0]) div count, item[1]);
+        foreach item in ranks[1] do
+            engine:keepShapeCandidate(best, 10, item[0], item[1]);
+    end,
+
+    recognize: func(engine, strokes) begin
+        local count := Length(strokes);
+        local maximum := Max(ExtractByte(engine.data, 5), ExtractByte(engine.secondaryData, 5));
+        if count = 0 or count > maximum+1 then return [];
+        local costs := engine.repair:editCosts(engine, strokes);
+        local primary := :search(engine, engine.data, count, costs, 32767);
+        local best := [];
+        :addRanks(engine, best, primary, count);
+        // Secondary candidates with a worse score cannot enter the overall
+        // top ten. Still keep the released supplement rule's entire range.
+        local ceiling := if Length(best) = 10 then Max(192, best[9][0]) else 32767;
+        local secondary := :search(engine, engine.secondaryData, count, costs, ceiling);
+        :addRanks(engine, best, secondary, count);
+
+        local cache := Clone(self.cacheTemplate);
+        cache.primaryData := engine.data;
+        cache.primaryRanks := primary;
+        cache.secondaryRanks := secondary;
+        local selected := cache:recognizeEdit(engine, strokes);
+        foreach item in best do
+            if Length(selected) < 10 and not engine:containsCandidate(selected, item[1]) then
+                AddArraySlot(selected, item[1]);
+        return selected;
+    end,
+});

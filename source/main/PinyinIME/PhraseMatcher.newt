@@ -1,0 +1,54 @@
+// Sorted pairs of 16-bit Unicode values, extracted from the Pinyin dictionary.
+DefGlobalVar('ubxHandwritingPhraseMatcher, {
+    data: LoadBinary("Phrases.bin"),
+
+    wordAt: func(offset) ExtractByte(self.data, offset)*256 + ExtractByte(self.data, offset+1),
+
+    findPair: func(first, second) begin
+        local left := 0;
+        local right := Length(self.data) div 4;
+        while left < right do begin
+            local middle := (left+right) div 2;
+            local a := :wordAt(4*middle);
+            local b := :wordAt(4*middle+2);
+            if a < first or (a = first and b < second) then left := middle+1
+            else if a = first and b = second then return middle;
+            else right := middle;
+        end;
+        return nil;
+    end,
+
+    characters: func(engine, strokes) begin
+        local count := Length(strokes);
+        local costs := engine.repair:editCosts(engine, strokes);
+        local ranks := [];
+        // Keep the phrase search local to the plausible matches for each box.
+        foreach data in [engine.data, engine.secondaryData] do begin
+            local maximum := ExtractByte(data, 5);
+            local ceiling := if Length(ranks) = 10 then ranks[9][0] else 256;
+            if count <= maximum then begin
+                local exact := engine.repair:rankExactEdit(engine, data, count, costs, 10,
+                    (((ceiling+1)*count-1) div 64));
+                foreach item in exact do
+                    engine:keepShapeCandidate(ranks, 10, (64*item[0]) div count, item[1]);
+            end;
+            if Length(ranks) = 10 then ceiling := ranks[9][0];
+            local adjacent := engine.repair:rankAdjacentEdit(engine, data, count, maximum, costs, 10, ceiling);
+            foreach item in adjacent do engine:keepShapeCandidate(ranks, 10, item[0], item[1]);
+        end;
+        return ranks;
+    end,
+
+    recognize: func(engine, strokes) begin
+        local left := :characters(engine, strokes[0]);
+        if Length(left) = 0 then return [];
+        local right := :characters(engine, strokes[1]);
+        local words := [];
+        foreach first in left do
+            foreach second in right do begin
+                local pair := :findPair(first[1], second[1]);
+                if pair <> nil then engine:keepShapeCandidate(words, 6, first[0]+second[0], pair);
+            end;
+        return foreach item in words collect ("" & Chr(:wordAt(4*item[1])) & Chr(:wordAt(4*item[1]+2)));
+    end,
+});

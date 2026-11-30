@@ -2,7 +2,7 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 deps="$root/external/toolchain"
-build="$root/external/.build/toolchain"
+build="$root/.build/toolchain"
 mkdir -p "$build" "$deps/bin"
 if [ ! -f "$deps/newt0/src/newt_core/NewtObj.c" ]; then
     echo 'Missing external/toolchain/newt0; follow external/README.md.' >&2

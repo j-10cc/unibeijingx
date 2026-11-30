@@ -1,0 +1,144 @@
+// OS 2.1 uses the birthday-title search even when updating an anniversary.
+// Preserve native creation/editor callbacks, but remove the exact linked annual
+// entry while that callback is active. Never search/delete by a person's name.
+DefGlobalVar('ubxNamesLinksProto,{
+ active:nil,installed:nil,pending:nil,
+ linkedEvent:func(alias) begin
+  local e:=if alias then ResolveEntryAlias(alias) else nil;
+  return if e and e.class='meeting and e.viewStationery='cribNote and e.repeatType=3 and e.mtgIconType='annualEvent then e else nil;
+ end,
+ shared:func(event,entry,slot) begin
+  local cursor:=GetUnionSoup("Names"):Query(nil);
+  loop begin
+   local card:=cursor:Entry();if not card then break;
+   foreach field in '[bdayEvent,anniversaryEvent] do
+    if card.(field) and not (IsSameEntry(card,entry) and field=slot) then begin
+     local linked:=ResolveEntryAlias(card.(field));
+     if linked and IsSameEntry(linked,event) then return true;
+    end;
+   cursor:Next();
+  end;return nil;
+ end,
+ removeLink:func(entry,slot) begin
+  local alias:=entry.(slot);local e:=self:linkedEvent(alias);
+  // A legacy/custom link may point to an unrelated calendar record. Unlink
+  // that field, but only delete the native annual-event representation.
+  if e and not self:shared(e,entry,slot) then begin
+   EntryRemoveFromSoupXmit(e,'calendarAPI);GetRoot().calendar:initializeAlarms();
+  end;
+  entry.(slot):=nil;EntryChange(entry);return true;
+ end,
+ addWrapper:func(entry,dateSlot,eventSlot,format) begin
+  local s:=GetGlobalVar('|ubxEncoding:UBX|).namesLinks;local before:=s.active;
+  // The native editor supplies a pathExpr; programmatic callers may supply
+  // a symbol. The event slot identifies the link in both forms.
+  local known:=SetContains('[bdayEvent,anniversaryEvent],eventSlot);
+  // A nonempty but unparseable native date edit can leave a nil value.
+  // The ROM otherwise creates a spurious January 1 event for that nil date.
+  if known and entry.(dateSlot)=nil then begin s:removeLink(entry,eventSlot);return nil;end;
+  s.active:=if known then {entry:entry,slot:eventSlot} else nil;
+  try begin
+   local result:=Perform(self,'|ubxNamesAddSaved:UBX|,[entry,dateSlot,eventSlot,format]);
+   s.active:=before;return result;
+  end onexception |evt.ex| do begin s.active:=before;Rethrow();end;
+ end,
+ removeWrapper:func(entry) begin
+  local s:=GetGlobalVar('|ubxEncoding:UBX|).namesLinks;
+  if s.active and s.active.entry=entry then begin
+   if s:removeLink(entry,s.active.slot) then return nil;
+  end else begin
+   // The date field's native quit callback calls this one-argument method
+   // when its value was cleared. Other callers retain the original behavior.
+   local handled:=nil;
+   foreach dateSlot,eventSlot in {bday:'bdayEvent,anniversary:'anniversaryEvent} do
+    if entry.(eventSlot) and (entry.(dateSlot)=nil or IsString(entry.(dateSlot))) then
+     if s:removeLink(entry,eventSlot) then handled:=true;
+   if handled then return nil;
+   // Never fall back to a title search for a recognized Names record. It can
+   // delete another card's event after this card's link has already cleared.
+   if IsFrame(entry) and SetContains('[person,company,group,owner,worksite],entry.class) then begin
+    if entry.bdayEvent then s:removeLink(entry,'bdayEvent);return nil;
+   end;
+  end;
+  return Perform(self,'|ubxNamesRemoveSaved:UBX|,[entry]);
+ end,
+ capture:func(view) begin
+  if not IsFrame(view) then return nil;
+  foreach item in self.pending do if item.view=view then return item;
+  local cf:=GetRoot().cardfile;local e:=cf.target;
+  if not IsFrame(e) or not IsInteger(e._uniqueID) then return nil;
+  local fields:=[];local queue:=[view];local i:=0;
+  while i<Length(queue) and i<120 do begin
+   local v:=queue[i];i:=i+1;
+   if v.viewCObject then begin
+    if SetContains('[bdayEvent,anniversaryEvent],v.eventPath) and IsFunction(v.viewQuitScript) and
+     IsArray(v.viewQuitScript.literals) and SetContains(v.viewQuitScript.literals,'AddBdayToCalendar) then AddArraySlot(fields,{view:v,slot:v.eventPath});
+    foreach child in v:ChildViewFrames() do AddArraySlot(queue,child);
+   end;
+  end;
+  if Length(fields)=0 then return nil;
+  local ref:={soup:"Names",id:e._uniqueID,storeSignature:EntryStore(e):GetSignature()};
+  local item:={view:view,ref:ref,fields:fields};AddArraySlot(self.pending,item);return item;
+ end,
+ finish:func() begin
+  self:capture(GetRoot().cardfile.editSlipLayout);
+  local keep:=[];
+  foreach item in self.pending do begin
+   if HasSlot(item,'view) and item.view.viewCObject then AddArraySlot(keep,item)
+   else begin
+    local edited:=if IsArray(item.slots) then item.slots else [];
+    if HasSlot(item,'fields) then foreach field in item.fields do
+     if field.view.changed and not SetContains(edited,field.slot) then AddArraySlot(edited,field.slot);
+    local e:=nil;local failed:=nil;
+    try begin
+    if Length(edited)>0 then begin
+    e:=GetGlobalVar('|ubxEncoding:UBX|).pim:findRef(item.ref);
+    if e then foreach slot in edited do begin
+     local dateSlot:=if slot='bdayEvent then 'bday else 'anniversary;
+     // The stock date filter validates after its anniversary quit callback.
+     // Invalid input can therefore create January 1 before the date is erased.
+     // Reconcile only fields actually edited in this observed native slip.
+     if e.(dateSlot)=nil and e.(slot) then self:removeLink(e,slot);
+    end;
+    end;
+    end onexception |evt.ex| do begin
+     local ex:=CurrentException();failed:=true;
+     self.repairError:={ref:Clone(item.ref),name:ex.name,message:if IsString(ex.message) then ex.message else "Names repair pending; original store/entry is unavailable."};
+    end;
+    // A removed card may stay absent indefinitely. Retain only the small
+    // identity/slot request, never the closed slip and its entire UI graph.
+    if failed then AddArraySlot(keep,{ref:Clone(item.ref),slots:edited});
+   end;
+  end;self.pending:=keep;if Length(keep)=0 then self.repairError:=nil;
+ end,
+ closeWrapper:func(view) begin
+  local s:=GetGlobalVar('|ubxEncoding:UBX|).namesLinks;s:capture(view);
+  local result:=Perform(self,'|ubxNamesCloseSaved:UBX|,[view]);s:finish();return result;
+ end,
+ start:func() begin
+  local cf:=GetRoot().cardfile;
+  // Limit the adapter to the inspected stock implementation, rather than
+  // overriding another extension or guessing the ABI on a different ROM.
+  local a:=cf.AddBdayToCalendar;local r:=cf.RemoveBdayFromCalendar;local close:=cf.RememberedClose;
+  if not IsFunction(a) or not IsFunction(r) or not IsArray(a.literals) or
+   not IsArray(r.literals) or a.numArgs mod 65536<>4 or r.numArgs mod 65536<>1 or
+   not SetContains(a.literals,'RemoveBdayFromCalendar) or
+   not SetContains(r.literals,'DeleteRepeatingEntry) or not IsFunction(close) or close.numArgs mod 65536<>1 then return nil;
+  cf.(EnsureInternal('|ubxNamesAddSaved:UBX|)):=a;
+  cf.(EnsureInternal('|ubxNamesRemoveSaved:UBX|)):=r;
+  self.pending:=[];cf.(EnsureInternal('|ubxNamesCloseSaved:UBX|)):=close;cf.RememberedClose:=self.closeWrapper;
+  cf.AddBdayToCalendar:=self.addWrapper;
+  cf.RemoveBdayFromCalendar:=self.removeWrapper;self.installed:=true;
+ end,
+ stop:func() begin
+  if not self.installed then return nil;local cf:=GetRoot().cardfile;
+  if cf.AddBdayToCalendar=self.addWrapper then begin
+   cf.AddBdayToCalendar:=cf.|ubxNamesAddSaved:UBX|;RemoveSlot(cf,'|ubxNamesAddSaved:UBX|);
+  end;
+  if cf.RemoveBdayFromCalendar=self.removeWrapper then begin
+   cf.RemoveBdayFromCalendar:=cf.|ubxNamesRemoveSaved:UBX|;RemoveSlot(cf,'|ubxNamesRemoveSaved:UBX|);
+  end;
+  if cf.RememberedClose=self.closeWrapper then begin cf.RememberedClose:=cf.|ubxNamesCloseSaved:UBX|;RemoveSlot(cf,'|ubxNamesCloseSaved:UBX|);end;
+  self.pending:=nil;self.installed:=nil;self.active:=nil;
+ end
+});

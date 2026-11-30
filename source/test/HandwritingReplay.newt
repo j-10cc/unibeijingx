@@ -1,0 +1,87 @@
+// Replay against the actual installed Pinyin.pkg. This QA part has no matcher.
+DefGlobalVar('ubxReleaseHandwritingQueries, LoadBinary("Queries.bin"));
+
+{
+    installScript: func(part) begin
+        local run := Clone(part.runner);
+        run:start();
+    end,
+    runner: {
+        data: ubxReleaseHandwritingQueries,
+        engine: nil,
+        report: nil,
+        times: nil,
+        count: 0,
+        completed: 0,
+        offset: 2,
+        mismatches: 0,
+        word: func(offset) ExtractByte(self.data, offset)*256+ExtractByte(self.data, offset+1),
+        start: func() begin
+            self.report := BuildContext({
+                _proto: protoStaticText,
+                viewBounds: {left: 12, top: 75, right: 308, bottom: 106},
+                viewFormat: vfFillWhite+vfFrameBlack+256,
+                viewFont: {family: 'espy, face: 0, size: 12},
+                text: "",
+            });
+            self.report:Open();
+            local installed := GetGlobalVar('|ubxPinyinPart:UBX|);
+            local pad := if installed then installed.theForm.handwritingPad else nil;
+            if not pad or not pad.adaptiveSecondary or
+                    Length(pad.data) <> 63559 or Length(pad.secondaryData) <> 59654 then begin
+                SetValue(self.report, 'text, "Release Pinyin.pkg is missing");
+                return nil;
+            end;
+            self.engine := Clone(pad);
+            self.times := [[], []];
+            self.count := :word(0);
+            :step();
+        end,
+        step: func() begin
+            local stop := Min(self.count, self.completed+4);
+            while self.completed < stop do begin
+                :sample();
+                self.completed := self.completed+1;
+            end;
+            SetValue(self.report, 'text,
+                NumberStr(self.completed) & "/" & NumberStr(self.count) &
+                "   Rank mismatches " & NumberStr(self.mismatches) &
+                "   P95 " & :millis(self.times[0]) & "/" & :millis(self.times[1]));
+            if self.completed < self.count then AddDelayedCall(func(run) run:step(), [self], 20);
+        end,
+        sample: func() begin
+            local header := self.offset;
+            local level := ExtractByte(self.data, header+32);
+            local count := ExtractByte(self.data, header+33);
+            self.offset := header+34;
+            local strokes := [];
+            for i := 1 to count do begin
+                local points := :word(self.offset);
+                self.offset := self.offset+2;
+                local path := [];
+                for n := 1 to 2*points do begin
+                    AddArraySlot(path, ExtractByte(self.data, self.offset));
+                    self.offset := self.offset+1;
+                end;
+                AddArraySlot(strokes, path);
+            end;
+            local start := Ticks();
+            local ranks := self.engine:recognize(strokes);
+            local ticks := Ticks()-start;
+            local times := self.times[level-1];
+            local index := 0;
+            while index < Length(times) and times[index] <= ticks do index := index+1;
+            ArrayInsert(times, ticks, index);
+            for i := 0 to 4 do
+                if (if i < Length(ranks) then ranks[i] else 0) <> :word(header+22+2*i) then begin
+                    self.mismatches := self.mismatches+1;
+                    return nil;
+                end;
+        end,
+        millis: func(samples) begin
+            if Length(samples)=0 then return "-";
+            local index := (95*Length(samples)+99) div 100-1;
+            return NumberStr((1000*samples[index]+30) div 60);
+        end,
+    },
+};

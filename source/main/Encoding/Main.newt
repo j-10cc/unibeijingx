@@ -1,0 +1,250 @@
+// Strict EUC-CN codec. Byte offsets are zero based.
+{
+ lifecycleProto:ubxLifecycleProto,
+ capeProto:ubxCapeProto,
+ pimProto:ubxPIMProto,
+ losslessProto:ubxLosslessProto,
+ bridgeProto:ubxBridgeProto,
+ replacementProto:ubxReplacementProto,
+ transferProto:ubxTransferProto,
+ nativeImportProto:ubxNativeImportProto,
+ archiveProto:ubxArchiveProto,
+ notificationProto:ubxNotificationProto,
+ namesLinksProto:ubxNamesLinksProto,
+ datesEditorProto:ubxDatesEditorProto,
+ todoEditorProto:ubxToDoEditorProto,
+ recurringTodoProto:ubxRecurringTodoProto,
+ forward: LoadBinary("gb2312-to-unicode.bin"),
+ reverse: LoadBinary("unicode-to-gb2312.bin"),
+ title: "zh_CN-GB2312",
+ classTitle: "zh_CN-GB2312",
+ classSymbol: 'gb2312,
+ version: "0.4.16",
+ buildRevision:49,
+ copyright: "Copyright 2026 UniBeijingX contributors",
+ tables: {code2uni:true, uni2code:true},
+ word: func(b,i) ExtractByte(b,i)*256+ExtractByte(b,i+1),
+ fail: func(direction,offset,value) Throw('|evt.ex.msg|,
+  "GB2312 "&direction&" offset="&offset&" value="&value),
+ decode: func(bytes) begin
+  local n:=Length(bytes);local out:=MakeBinary((n+1)*2,'string);
+  local i:=0;local j:=0;local cp;local a;local b;
+  while i<n do begin
+   a:=ExtractByte(bytes,i);
+   if a<128 then begin cp:=a;i:=i+1;end
+   else begin
+    if a<161 or a>247 then self:fail('decode,i,a);
+    if i+1>=n then self:fail('decode,i,a);
+    b:=ExtractByte(bytes,i+1);
+    if b<161 or b>254 then self:fail('decode,i+1,b);
+    cp:=self:word(self.forward,((a-161)*94+b-161)*2);
+    if cp=65535 then self:fail('decode,i,a*256+b);
+    i:=i+2;
+   end;
+   StuffUniChar(out,j*2,Chr(cp));j:=j+1;
+  end;
+  SetLength(out,(j+1)*2);StuffUniChar(out,j*2,Chr(0));return out;
+ end,
+ pair: func(cp) begin
+  local lo:=0;local hi:=7444;local mid;local value;
+  while lo<=hi do begin
+   mid:=(lo+hi) div 2;value:=self:word(self.reverse,mid*4);
+   if value=cp then return self:word(self.reverse,mid*4+2);
+   if value<cp then lo:=mid+1 else hi:=mid-1;
+  end;
+  return nil;
+ end,
+ encode: func(text) begin
+  local n:=StrLen(text);local out:=MakeBinary(n*2,'binary);local j:=0;local cp;local p;
+  for i:=0 to n-1 do begin
+   cp:=Ord(text[i]);
+   if cp<128 then begin StuffByte(out,j,cp);j:=j+1;end
+   else begin
+    p:=self:pair(cp);if not p then self:fail('encode,i,cp);
+    StuffByte(out,j,p div 256);StuffByte(out,j+1,p mod 256);j:=j+2;
+   end;
+  end;
+  SetLength(out,j);return out;
+ end,
+ // Plain-text Notes adapter. Ink and outlines require a separate exporter.
+ noteEntry: func(bytes,name) begin
+  if Length(bytes)>4096 then self:fail('notesImport,4096,Length(bytes));
+  local text:=self:decode(bytes);local normalized:="";local endings:=[];
+  local i:=0;local cp;local ending;
+  while i<StrLen(text) do begin
+   cp:=Ord(text[i]);
+   if cp=0 then self:fail('notesImport,i,cp);
+   if cp=13 or cp=10 then begin
+    ending:=if cp=13 then "\r" else "\n";
+    if cp=13 and i+1<StrLen(text) and Ord(text[i+1])=10 then begin
+     ending:="\r\n";i:=i+1;
+    end;
+    AddArraySlot(endings,ending);normalized:=normalized&"\r";
+   end else normalized:=normalized&text[i];
+   i:=i+1;
+  end;
+  local entry:=GetRoot().paperroll:MakeTextNote(normalized,nil);
+  entry.|encodingSource:UBX|:={name:name,endings:endings};
+  return entry;
+ end,
+ importNote:func(bytes,name) begin
+  local entry:=self:noteEntry(bytes,name);
+  if self.bridge then self.bridge:willWrite();
+  return self.bridge:member(self.bridge:target(),"Notes"):Add(entry);
+ end,
+ exportNote: func(entry,newline) begin
+  self.lossless:note(entry);
+  if entry.viewStationery<>'paperroll then self:fail('notesExport,0,entry.viewStationery);
+  if newline<>nil and not (StrEqual(newline,"\r") or StrEqual(newline,"\n") or StrEqual(newline,"\r\n")) then
+   self:fail('notesExport,0,'newline);
+  local text:="";local first:=true;local metadata:=entry.|encodingSource:UBX|;
+  // Refuse non-text note items instead of silently losing ink or graphics.
+  foreach item in entry.data do begin
+   if not IsString(item.text) then self:fail('notesExport,0,'nonTextItem);
+   if not first then text:=text&"\r";
+   first:=nil;text:=text&item.text;
+  end;
+  local output:="";local line:=0;local cp;local ending;
+  local i:=0;
+  while i<StrLen(text) do begin
+   cp:=Ord(text[i]);
+   if cp=13 or cp=10 then begin
+    if cp=13 and i+1<StrLen(text) and Ord(text[i+1])=10 then i:=i+1;
+    ending:=newline;
+    if not ending then begin
+     ending:="\r\n";
+     if metadata and line<Length(metadata.endings) then ending:=metadata.endings[line];
+    end;
+    output:=output&ending;line:=line+1;
+   end else output:=output&text[i];
+   i:=i+1;
+  end;
+  return self:encode(output);
+ end,
+ // NTEncoding ABI. nil store uses the heap; a mounted writable internal
+ // store requests a VBO. External/card stores are explicitly unsupported.
+ targetStore:func(options) begin
+  local store:=if IsFrame(options) then options.store else nil;
+  if store=nil then return nil;
+  if store<>GetStores()[0] then self:fail('store,0,'unsupportedStore);
+  if store:IsReadOnly() then self:fail('store,0,'readOnlyStore);
+  return store;
+ end,
+ placeResult:func(result,store) begin
+  if not store then return result;
+  local out:=store:NewVBO(ClassOf(result),Length(result));
+  BinaryMunger(out,0,Length(result),result,0,Length(result));return out;
+ end,
+ code2uni: func(source,table,options) begin
+  if not table then return nil;
+  local status:=self.Status.code2uni;local out;local store;local nextPending:=nil;
+  try begin
+   store:=self:targetStore(options);
+   local offset:=0;local count:=Length(source);
+   if IsFrame(options) then begin
+    if options.offset<>nil then offset:=options.offset;
+    if options.count<>nil then count:=options.count else count:=count-offset;
+   end;
+   if not IsInteger(offset) or not IsInteger(count) or offset<0 or count<0 or offset+count>Length(source) then self:fail('decode,offset,count);
+   local pending:=status.pending;local extra:=if pending<>nil then 1 else 0;
+   local bytes:=MakeBinary(count+extra,'binary);
+   if extra=1 then StuffByte(bytes,0,pending);
+   for i:=0 to count-1 do StuffByte(bytes,i+extra,ExtractByte(source,offset+i));
+   local n:=Length(bytes);local pos:=0;local a;
+   while pos<n do begin
+    a:=ExtractByte(bytes,pos);
+    if a<128 then pos:=pos+1 else begin
+     if a<161 or a>247 then self:fail('decode,pos,a);
+     if pos+1=n then break;
+     pos:=pos+2;
+    end;
+   end;
+   if pos<n and IsFrame(options) and options.more then begin
+    nextPending:=ExtractByte(bytes,n-1);SetLength(bytes,n-1);
+   end;
+   // Validate before allocating output on a store or committing stream state.
+   out:=self:placeResult(self:decode(bytes),store);
+  end onexception |evt.ex| do begin
+   status.pending:=nil;Rethrow();
+  end;
+  status.pending:=nextPending;return out;
+ end,
+ uni2code: func(source,table,options) begin
+  if not table then return nil;
+  local store:=self:targetStore(options);local offset:=0;local count:=StrLen(source);
+  if IsFrame(options) then begin
+   if options.offset<>nil then offset:=options.offset;
+   if options.count<>nil then count:=options.count else count:=count-offset;
+  end;
+  if not IsInteger(offset) or not IsInteger(count) or offset<0 or count<0 or offset+count>StrLen(source) then self:fail('encode,offset,count);
+  return self:placeResult(SetClass(self:encode(SubStr(source,offset,count)),self.classSymbol),store);
+ end,
+ startNotifications:func() begin
+  local state:=GetGlobalVar('|ubxEncoding:UBX|);
+  if state and state.cape then state.cape:start();
+  if state and state.namesLinks and not state.namesLinks.installed then state.namesLinks:start();
+  if state and state.datesEditor and not state.datesEditor.installed then state.datesEditor:start();
+  if state and state.todoEditor and (not state.todoEditor.started or not state.todoEditor.rollList) then state.todoEditor:start();
+  if state and state.notifications and not state.notifications.watcher then
+   try state.notifications:start() onexception |evt.ex| do begin
+    local e:=CurrentException();state.notifications.startupError:={name:e.name,code:if IsFrame(e.data) then e.data.errorCode else e.data};
+   end;
+ end,
+ // RemoveScript runs after package objects become unavailable. Keep each
+ // editor/browser cleanup graph and its callbacks independent of the package.
+ detachMethods:func(proto) begin
+  local result:=Clone(proto);
+  foreach key,value in proto do if IsFunction(value) then begin
+   local fn:=Clone(value);fn.argFrame:=nil;result.(EnsureInternal(key)):=TotalClone(fn);
+  end;return EnsureInternal(result);
+ end,
+ installScript: func(part) begin
+  local repair:={_proto:part.lifecycleProto};local recovered:=repair:repair(GetGlobalVar('|ubxEncoding:UBX|));
+  local registry:=GetGlobalVar('|NTEncoding:GNUE|);
+  if not registry then begin
+   registry:=EnsureInternal({});DefGlobalVar('|NTEncoding:GNUE|,registry);
+  end;
+  // NTEncoding replaces _proto while resolving a definition; descriptor slots
+  // must therefore be owned, rather than inherited from the package frame.
+  local state:=Clone(part);state.upgradeRecovered:=recovered;state.Status:={code2uni:{},uni2code:{}};
+  state.cape:=part:detachMethods(part.capeProto);
+  state.lossless:={_proto:part.losslessProto};
+  state.pim:={_proto:part.pimProto,codec:state};
+  state.bridge:={_proto:part.bridgeProto,codec:state};
+  state.replacement:={_proto:part.replacementProto,codec:state};
+  state.transfer:={_proto:part.transferProto,codec:state};
+  state.nativeImport:={_proto:part.nativeImportProto,codec:state};
+  state.archive:={_proto:part.archiveProto,codec:state};
+  state.notifications:=part:detachMethods(part.notificationProto);
+  state.namesLinks:=part:detachMethods(part.namesLinksProto);
+  state.datesEditor:=part:detachMethods(part.datesEditorProto);
+  state.todoEditor:=part:detachMethods(part.todoEditorProto);
+  state.recurringTodo:={_proto:part.recurringTodoProto,codec:state};
+  local descriptor:=Clone(part);descriptor.Status:=nil;
+  DefGlobalVar('|ubxEncoding:UBX|,state);
+  // A user can remove the package before the delayed callback runs. Keep
+  // only an internal, detached startup function in the OS timer queue.
+  local starter:=Clone(part.startNotifications);starter.argFrame:=nil;
+  AddDelayedCall(TotalClone(starter),nil,750);
+  DefGlobalFn('|UBXNativeImport:UBX|,func(request) GetGlobalVar('|ubxEncoding:UBX|).nativeImport:handle(request));
+  DefGlobalFn('|UBXFileExchange:UBX|,func(request) GetGlobalVar('|ubxEncoding:UBX|).bridge:dock(request));
+  registry.(EnsureInternal('|gb2312:UBX|)):=descriptor;
+  local alias:=Clone(part);alias.Status:=nil;alias.classSymbol:='|euc-cn|;alias.classTitle:="EUC-CN";alias.title:="zh_CN-GB2312 (EUC-CN)";
+  registry.(EnsureInternal('|euc-cn:UBX|)):=alias;
+  local remover:=Clone(part.removeScript);remover.argFrame:=nil;
+  return EnsureInternal({removeScript:TotalClone(remover)});
+ end,
+ removeScript: func(removeFrame) begin
+  local state:=GetGlobalVar('|ubxEncoding:UBX|);
+  if state and state.notifications then state.notifications:stop();
+  if state and state.namesLinks then state.namesLinks:stop();
+  if state and state.datesEditor then state.datesEditor:stop();
+  if state and state.todoEditor then state.todoEditor:stop();
+  if state and state.cape then state.cape:stop();
+  local registry:=GetGlobalVar('|NTEncoding:GNUE|);
+  if registry then begin RemoveSlot(registry,'|gb2312:UBX|);RemoveSlot(registry,'|euc-cn:UBX|);end;
+  UnDefGlobalFn('|UBXNativeImport:UBX|);
+  UnDefGlobalFn('|UBXFileExchange:UBX|);
+  UndefGlobalVar('|ubxEncoding:UBX|);
+ end
+}

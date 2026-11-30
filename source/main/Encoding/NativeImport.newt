@@ -1,0 +1,115 @@
+// Small native Import controls only. Record bodies arrive through Dock adde/cent.
+// No file buffer, whole-source preflight, or hidden replay state is retained.
+DefGlobalVar('ubxNativeImportProto,{
+ codec:nil,
+ error:func(s) Throw('|evt.ex.msg|,s),
+ allowed:func(s) begin
+  if not IsString(s) then return nil;
+  foreach name in ["Names","Calendar","Calendar Notes","Repeat Meetings","Repeat Notes","To Do List"] do if StrEqual(name,s) then return true;return nil;
+ end,
+ entry:func(store,ref) begin
+  if not IsFrame(ref) or not IsString(ref.soup) or not self:allowed(ref.soup) or not IsInteger(ref.id) or ref.id<0 then self:error("Invalid native Import reference");
+  if not store:HasSoup(ref.soup) then self:error("Import soup missing");
+  local cursor:=store:GetSoup(ref.soup):Query({indexPath:'_uniqueID,beginKey:ref.id,endKey:ref.id});local e:=cursor:Entry();
+  if e and e._uniqueID<>ref.id then e:=nil;
+  if not e or EntryStore(e):GetSignature()<>store:GetSignature() then self:error("Import entry missing or wrong store");return e;
+ end,
+ setPath:func(value,path,index,replacement) begin
+  if index=Length(path) then return replacement;
+  local key:=path[index];local clone;
+  if IsArray(value) then begin
+   if not IsInteger(key) or key<0 or key>=Length(value) then self:error("Invalid Import array path");clone:=Clone(value);
+  end else begin
+   if not IsFrame(value) or not IsSymbol(key) or SetContains('[_proto,_uniqueID,_modTime],key) then self:error("Invalid Import frame path");clone:=Clone(value);
+  end;
+  clone.(key):=self:setPath(value.(key),path,index+1,replacement);return clone;
+ end,
+ run:func(r) begin
+  if not IsFrame(r) or r.revision<>1 then self:error("Native Import revision mismatch");
+  local bridge:=self.codec.bridge;local store:=bridge:writable(r.storeSignature);
+  if r.command='prepare then begin
+   if not IsInteger(r.bytes) or r.bytes<1 or r.bytes>32768 or not IsArray(r.soups) or Length(r.soups)<1 or Length(r.soups)>6 then self:error("Native Import bounds");
+   // Reserve room before Dock unmarshals the following record. This is a
+   // conservative per-record guard, not a proof of total device capacity.
+   bridge:heap(65536+r.bytes*4);
+   foreach soup in r.soups do if not IsString(soup) or not self:allowed(soup) then self:error("Native Import soup");
+   foreach soup in r.soups do bridge:member(store,soup);
+   local reply:={ok:true,revision:1,storeSignature:store:GetSignature()};
+   if HasSlot(r,'day) then begin
+    if not IsInteger(r.day) or r.day<0 or r.day mod 1440<>0 then self:error("Native task date");
+    local day:=r.day;if r.undated then day:=Time() div 1440*1440;
+    local c:=store:GetSoup("To Do List"):Query({indexPath:'date,beginKey:day,endKey:day});local found:=nil;
+    loop begin local e:=c:Entry();if not e then break;
+     if e.date=day then begin if found then self:error("Multiple native task containers for this day");found:=e;end;c:Next();
+    end;
+    if found then begin
+     local budget:={nodes:0,nsof:1,assets:[],bytesMax:32768,nodesMax:16000};self.codec.archive:wireValue(found,budget,0);
+     if budget.nsof+r.bytes>32768 then self:error("Existing task day plus new task exceeds 32 KiB; unchanged");
+     bridge:heap(65536+(budget.nsof+r.bytes)*4);
+    end;
+    local td:=GetRoot().calendar:GetToDo();local rendered:=td:StringToTopic(" ",0);local unique:=rendered.unique;
+    local tries:=0;
+    while self.codec.recurringTodo:idInUse(store,unique) do begin
+     if tries>=1024 then self:error("Cannot reserve bounded task identity");tries:=tries+1;unique:=if unique=536870911 then 1 else unique+1;
+    end;
+    reply.day:=day;reply.topic:=unique;
+    if found then reply.existing:=found._uniqueID;
+   end;
+   return reply;
+  end;
+  if r.command='finish then begin
+   if not IsArray(r.refs) or Length(r.refs)<1 or Length(r.refs)>32 or not IsArray(r.links) or Length(r.links)>128 then self:error("Native Import receipt bounds");
+   if HasSlot(r,'bytes) and (not IsInteger(r.bytes) or r.bytes<1 or r.bytes>32768) then self:error("Native Import finish bounds");
+   bridge:heap(65536+(if HasSlot(r,'bytes) then r.bytes*4 else 0));local saved:=[];
+   foreach ref in r.refs do AddArraySlot(saved,self:entry(store,ref));
+   foreach link in r.links do begin
+    if not IsFrame(link) or not IsInteger(link.origin) or link.origin<0 or link.origin>=Length(saved) or not IsInteger(link.target) or link.target<0 or link.target>=Length(saved) or not IsArray(link.path) or Length(link.path)<1 or Length(link.path)>16 then self:error("Native Import link bounds");
+    if link.representation then begin if link.representation<>'entry then self:error("Native Import link representation");end;
+   end;
+   local refreshAlarms:=nil;
+   foreach i,e in saved do begin
+    local cities:=[];
+    if e.class='worksite and IsFrame(e.cityAlias) and e.cityAlias.class='|ubx.cityRef/1| then
+     AddArraySlot(cities,{marker:e.cityAlias,alias:self.codec.archive:cityValue(e.cityAlias)});
+    // The same restoration used by native graph import supplies paragraph
+    // prototypes and resolves read-only city markers before application save.
+    local result:=self.codec.archive:resolve(e,[],0,cities);local soup:=r.refs[i].soup;
+    if StrEqual(soup,"To Do List") then begin
+     local id:=r.refs[i].topic;local found:=nil;
+     if not IsInteger(id) or not IsArray(e.topics) then self:error("Missing task receipt");
+     result.topics:=Clone(e.topics);
+     foreach j,t in e.topics do if t.unique=id then begin
+      if found then self:error("Ambiguous task receipt");found:=true;
+      local topic:=Clone(t);local rendered:=GetRoot().calendar:GetToDo():StringToTopic(topic.text,0);
+      topic.viewBounds:=rendered.viewBounds;topic.source:=rendered.source;result.topics[j]:=topic;
+     end;
+     if not found then self:error("Task receipt no longer exists");
+    end else if not StrEqual(soup,"Names") then refreshAlarms:=true;
+    foreach link in r.links do if link.origin=i then result:=self:setPath(result,link.path,0,if link.representation='entry then saved[link.target] else MakeEntryAlias(saved[link.target]));
+    if IsFrame(r.folders) and result.labels and result.labels<>'_ownerNames then begin
+     local label:=result.labels;local title:=r.folders.(label);
+     if IsString(title) then begin
+      local app:=if StrEqual(soup,"Names") then 'cardfile else if StrEqual(soup,"To Do List") then 'calendar else 'calendar;
+      local tags:=GetFolderList(app,nil);local target:=nil;
+      foreach tag in tags do if StrEqual(GetFolderStr(tag),title) then begin target:=tag;break;end;
+      if not target then begin bridge:willWrite();target:=AddFolder(Clone(title),app);end;
+      if not target then self:error("No local folder slot available");result.labels:=target;
+     end;
+    end;
+    bridge:willWrite();foreach key,value in result do if not SetContains('[_uniqueID,_modTime,_version],key) then e.(key):=value;
+    EntryChangeXmit(e,if StrEqual(r.refs[i].soup,"Names") then 'cardfile else if StrEqual(r.refs[i].soup,"To Do List") then 'todo else 'calendarAPI);
+   end;
+   if refreshAlarms then begin GetRoot().calendar:initializeAlarms();SetNextAlarm();end;
+   local reply:={ok:true,revision:1,storeSignature:store:GetSignature(),count:Length(saved)};
+   return reply;
+  end;
+  self:error("Unknown native Import control");
+ end,
+ handle:func(r) begin
+  self.codec.bridge.importWriteStarted:=nil;
+  local reply;
+  try reply:=self:run(r)
+  onexception |evt.ex| do reply:={ok:nil,message:if IsString(CurrentException().message) then CurrentException().message else if IsString(CurrentException().data) then CurrentException().data else CurrentException().name&"",writeOutcome:if self.codec.bridge.importWriteStarted then "unknown" else "notWritten"};
+  return reply;
+ end
+});

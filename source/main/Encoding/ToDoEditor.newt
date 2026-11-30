@@ -1,0 +1,175 @@
+// Stock OS 2.1 clears an existing ordinary-task reminder when its notice day
+// is today/past, then moves the edited task back to its due day. Let the normal
+// no-prior-reminder path retain the due date and clamp the notice day to today.
+DefGlobalVar('ubxToDoEditorProto,{
+ target:nil,pickerTarget:nil,list:nil,rollList:nil,rollProtos:nil,started:nil,getInstalled:nil,
+ getWrapper:func() begin
+  local td:=Perform(self,'|ubxGetTodoSaved:UBX|,[]);
+  local adapter:=GetGlobalVar('|ubxEncoding:UBX|).todoEditor;
+  if adapter:attachRoll(td) then adapter.rollList:=td;return td;
+ end,
+ rollWrapper:func(entry,after,before) GetGlobalVar('|ubxEncoding:UBX|).recurringTodo:roll(self,entry,after,before),
+ toggleWrapper:func(index) begin
+  local result:=Perform(self,'|ubxToggleSaved:UBX|,[index]);
+  local adapter:=GetGlobalVar('|ubxEncoding:UBX|).todoEditor;adapter:tryAttach();adapter:capture();return result;
+ end,
+ showWrapper:func(date) begin
+  local result:=Perform(self,'|ubxShowTodoSaved:UBX|,[date]);
+  GetGlobalVar('|ubxEncoding:UBX|).todoEditor:tryAttach();return result;
+ end,
+ displayWrapper:func(date,view) begin
+  local result:=Perform(self,'|ubxDisplayTodoSaved:UBX|,[date,view]);
+  GetGlobalVar('|ubxEncoding:UBX|).todoEditor:tryAttach();return result;
+ end,
+ updateReminder:func() begin
+  local saved:=task.remindForDate;
+  // Stock ignores an expired marker in the picker and clears it even for a
+  // text/priority-only edit. Retain its value until date/reminder is changed.
+  if IsInteger(saved) and task.repeatInfo=nil and savedFrequencyIndex=0 and IsInteger(target.date) and
+   saved<=target.date and HasSlot(self,'|ubxInitialDate:UBX|) and newMtgDate=self.|ubxInitialDate:UBX| and
+   not self.|ubxReminderTouched:UBX| then return nil;
+  local active:=savedReminderIndex>0 and IsInteger(saved) and task.repeatInfo=nil and
+   savedFrequencyIndex=0 and newMtgDate-savedReminderIndex*1440<=Time() div 1440*1440;
+  if not active then return Perform(self,'|ubxReminderSaved:UBX|,[]);
+  RemoveSlot(task,'remindForDate);
+  try return Perform(self,'|ubxReminderSaved:UBX|,[]) onexception |evt.ex| do begin
+   task.remindForDate:=saved;Rethrow();
+  end;
+ end,
+ updateFrequency:func() begin
+  // An ordinary advance reminder lives on nominalDate. When changing it
+  // to a template the stock method mistakenly deletes from its due date.
+  local changing:=task.repeatInfo=nil and savedFrequencyIndex>0 and
+   IsInteger(nominalDate) and IsInteger(originalMtgDate) and nominalDate<>originalMtgDate;
+  if not changing then return Perform(self,'|ubxFrequencySaved:UBX|,[]);
+  local original:=originalMtgDate;originalMtgDate:=nominalDate;local result;
+  try result:=Perform(self,'|ubxFrequencySaved:UBX|,[]) onexception |evt.ex| do begin
+   originalMtgDate:=original;Rethrow();
+  end;
+  originalMtgDate:=original;return result;
+ end,
+ tryAttach:func() begin
+  try self:attach() onexception |evt.ex| do self.startupError:=CurrentException();
+ end,
+ pickerWrapper:func(index) begin
+  local adapter:=GetGlobalVar('|ubxEncoding:UBX|).todoEditor;
+  if adapter.target then adapter.target.|ubxReminderTouched:UBX|:=true;
+  return Perform(self,'|ubxPickerSaved:UBX|,[index]);
+ end,
+ capture:func() begin
+  local v:=self.target;
+  if v and v.viewCObject and IsFrame(v.task) then begin
+   v.(EnsureInternal('|ubxInitialDate:UBX|)):=v.newMtgDate;v.(EnsureInternal('|ubxReminderTouched:UBX|)):=nil;
+  end;
+ end,
+ restorePicker:func() begin
+  local p:=self.pickerTarget;
+  if p and p.LabelActionScript=self.pickerWrapper then begin
+   p.LabelActionScript:=p.|ubxPickerSaved:UBX|;RemoveSlot(p,'|ubxPickerSaved:UBX|);
+  end;self.pickerTarget:=nil;
+ end,
+ attachRoll:func(target) begin
+  if not IsFrame(target) then return nil;
+  if target.RollRepeatOver=self.rollWrapper then return true;
+  local f:=target.RollRepeatOver;
+  if IsFunction(f) and f.numArgs mod 65536=3 and IsArray(f.literals) and
+   SetContains(f.literals,'NextMeeting) and SetContains(f.literals,'repeatDone) and SetContains(f.literals,'lastRollover) then begin
+   // GetToDo creates temporary agenda receivers while the UI is closed.
+   // Reuse a small prototype shim instead of retaining every temporary frame.
+   local base:=target._proto;local shim:=nil;
+   if not self.rollProtos then self.rollProtos:=[];
+   foreach item in self.rollProtos do if item.base=base and item.saved=f then shim:=item.shim;
+   if not shim then begin
+    shim:={_proto:base,RollRepeatOver:self.rollWrapper};shim.(EnsureInternal('|ubxRollSaved:UBX|)):=f;
+    AddArraySlot(self.rollProtos,{base:base,saved:f,shim:shim});
+   end;
+   target._proto:=shim;return true;
+  end;return nil;
+ end,
+ attach:func() begin
+  // The alarm receiver survives while the calendar's visible list does not.
+  // Patch both receivers; closing the view must not restore the alarm path.
+  local td:=GetRoot().calendar:GetToDo();
+  if self:attachRoll(td) then self.rollList:=td;
+  local list:=GetRoot().calendar.ToDoListView;
+  if list<>td then self:attachRoll(list);
+  if IsFrame(list) and self.list<>list and IsFunction(list.ToggleTopic) and list.ToggleTopic.numArgs mod 65536=1 then begin
+   if self.list and self.list.ToggleTopic=self.toggleWrapper then begin
+    self.list.ToggleTopic:=self.list.|ubxToggleSaved:UBX|;RemoveSlot(self.list,'|ubxToggleSaved:UBX|);
+   end;
+   list.(EnsureInternal('|ubxToggleSaved:UBX|)):=list.ToggleTopic;
+   list.ToggleTopic:=self.toggleWrapper;self.list:=list;
+  end;
+  local v:=GetRoot().calendar.ToDoSlip;if not IsFrame(v) then return nil;
+  if self.target<>v then begin
+  local f:=v.UpdateReminderSpec;
+  local frequency:=v.UpdateFrequency;
+  if not IsFunction(f) or f.numArgs mod 65536<>0 or not IsArray(f.literals) or
+   not SetContains(f.literals,'savedReminderIndex) or not SetContains(f.literals,'remindForDate) or
+   not SetContains(f.literals,'nominalDate) then return nil;
+  if not IsFunction(frequency) or frequency.numArgs mod 65536<>0 or not IsArray(frequency.literals) or
+   not SetContains(frequency.literals,'MoveTaskToDate) or not SetContains(frequency.literals,'originalMtgDate) or
+   not SetContains(frequency.literals,'newFirstDate) then return nil;
+  self:restoreTarget();v.(EnsureInternal('|ubxReminderSaved:UBX|)):=f;
+  v.(EnsureInternal('|ubxFrequencySaved:UBX|)):=frequency;
+  v.UpdateReminderSpec:=self.updateReminder;v.UpdateFrequency:=self.updateFrequency;self.target:=v;
+  self:capture();end;
+  local picker:=if IsFrame(v.Header) then v.Header.reminderPicker else nil;
+  if IsFrame(picker) and self.pickerTarget<>picker then begin
+   local action:=picker.LabelActionScript;
+   if IsFunction(action) and action.numArgs mod 65536=1 and IsArray(action.literals) and SetContains(action.literals,'savedReminderIndex) then begin
+    self:restorePicker();picker.(EnsureInternal('|ubxPickerSaved:UBX|)):=action;picker.LabelActionScript:=self.pickerWrapper;self.pickerTarget:=picker;
+   end;
+  end;
+ end,
+ restoreTarget:func() begin
+  self:restorePicker();
+  local v:=self.target;
+  if v and v.UpdateReminderSpec=self.updateReminder then begin
+   v.UpdateReminderSpec:=v.|ubxReminderSaved:UBX|;RemoveSlot(v,'|ubxReminderSaved:UBX|);
+  end;
+  if v and v.UpdateFrequency=self.updateFrequency then begin
+   v.UpdateFrequency:=v.|ubxFrequencySaved:UBX|;RemoveSlot(v,'|ubxFrequencySaved:UBX|);
+  end;
+  if v then begin RemoveSlot(v,'|ubxInitialDate:UBX|);RemoveSlot(v,'|ubxReminderTouched:UBX|);end;
+  self.target:=nil;
+ end,
+ start:func() begin
+  local cal:=GetRoot().calendar;local getter:=cal.GetToDo;
+  if getter<>self.getWrapper and IsFunction(getter) and getter.numArgs mod 65536=0 and
+   IsArray(getter.literals) and SetContains(getter.literals,'protoToDoAgendaView) and SetContains(getter.literals,'ToDoListView) then begin
+   cal.(EnsureInternal('|ubxGetTodoSaved:UBX|)):=getter;cal.GetToDo:=self.getWrapper;self.getInstalled:=true;
+  end;
+  local f:=cal.ShowToDoList;
+  if f<>self.showWrapper and IsFunction(f) and f.numArgs mod 65536=1 then begin
+   cal.(EnsureInternal('|ubxShowTodoSaved:UBX|)):=f;cal.ShowToDoList:=self.showWrapper;
+   self.started:=true;
+  end;
+  // DisplayDate creates a new visible list without using ShowToDoList. It is
+  // also used by the stock date picker, including completed past-day tasks.
+  local display:=cal.DisplayDate;
+  if display<>self.displayWrapper and IsFunction(display) and display.numArgs mod 65536=2 and
+   IsArray(display.literals) and SetContains(display.literals,'ToDoListView) and SetContains(display.literals,'DateChangedScript) then begin
+   cal.(EnsureInternal('|ubxDisplayTodoSaved:UBX|)):=display;cal.DisplayDate:=self.displayWrapper;self.displayInstalled:=true;
+  end;
+  // This obtains the stock list object without opening a user view or soup.
+  try cal:GetToDo() onexception |evt.ex| do self.startupError:=CurrentException();self:tryAttach();
+ end,
+ stop:func() begin
+  self:restoreTarget();local cal:=GetRoot().calendar;
+  if self.list and self.list.ToggleTopic=self.toggleWrapper then begin
+   self.list.ToggleTopic:=self.list.|ubxToggleSaved:UBX|;RemoveSlot(self.list,'|ubxToggleSaved:UBX|);
+  end;
+  if self.started and cal.ShowToDoList=self.showWrapper then begin
+   cal.ShowToDoList:=cal.|ubxShowTodoSaved:UBX|;RemoveSlot(cal,'|ubxShowTodoSaved:UBX|);
+  end;
+  if self.getInstalled and cal.GetToDo=self.getWrapper then begin
+   cal.GetToDo:=cal.|ubxGetTodoSaved:UBX|;RemoveSlot(cal,'|ubxGetTodoSaved:UBX|);
+  end;
+  if self.displayInstalled and cal.DisplayDate=self.displayWrapper then begin
+   cal.DisplayDate:=cal.|ubxDisplayTodoSaved:UBX|;RemoveSlot(cal,'|ubxDisplayTodoSaved:UBX|);
+  end;self.displayInstalled:=nil;
+  if self.rollProtos then foreach item in self.rollProtos do item.shim.RollRepeatOver:=item.saved;
+  self.rollProtos:=nil;self.rollList:=nil;self.started:=nil;self.list:=nil;self.getInstalled:=nil;
+ end
+});

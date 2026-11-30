@@ -1,0 +1,6 @@
+{
+ name: "GB2312 Encoding",
+ copyright: "Copyright 2026 UniBeijingX contributors; Apache-2.0",
+ platform: "Newton 2.1",
+ parts: [{type:'auto,main:"Main.newt",files:["Lifecycle.newt","Cape.newt","Lossless.newt","PIM.newt","Archive.newt","Bridge.newt","Replacement.newt","Transfer.newt","NativeImport.newt","Notifications.newt","NamesLinks.newt","DatesEditor.newt","ToDoEditor.newt","RecurringTodo.newt"]}]
+}

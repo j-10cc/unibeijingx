@@ -1,0 +1,98 @@
+// Shared native record, date and identity utilities.
+DefGlobalVar('ubxPIMProto,{
+ codec:nil,
+ has:func(values,target) begin
+  foreach value in values do if IsString(value) and IsString(target) then begin
+   if StrEqual(value,target) then return true;
+  end else if value=target then return true;
+  return nil;
+ end,
+ error:func(message) Throw('|evt.ex.msg|,"Native record: "&message),
+ integer:func(value,low,high) begin
+  if StrLen(value)=0 then self:error("empty integer");
+  local n:=0;
+  for i:=0 to StrLen(value)-1 do begin
+   local d:=Ord(value[i])-48;
+   if d<0 or d>9 then self:error("invalid integer: "&value);
+   n:=n*10+d;if n>high then self:error("integer out of range: "&value);
+  end;
+  if n<low then self:error("integer out of range: "&value);
+  return n;
+ end,
+ integerText:func(value) begin
+  if not IsInteger(value) then self:error("native numeric value must be integer");
+  return NumberStr(value);
+ end,
+ pad:func(n,width) begin
+  local s:=NumberStr(n);while StrLen(s)<width do s:="0"&s;return s;
+ end,
+ date:func(s,dateOnly) begin
+  if StrLen(s)<>(if dateOnly then 10 else 16) then self:error("use YYYY-MM-DD or YYYY-MM-DDTHH:MM: "&s);
+  if s[4]<>$- or s[7]<>$- then self:error("invalid ISO date: "&s);
+  local y:=self:integer(SubStr(s,0,4),1904,2089);
+  local m:=self:integer(SubStr(s,5,2),1,12);local d:=self:integer(SubStr(s,8,2),1,31);
+  local h:=0;local minute:=0;
+  if not dateOnly then begin
+   if s[10]<>$T or s[13]<>$: then self:error("invalid ISO time: "&s);
+   h:=self:integer(SubStr(s,11,2),0,23);minute:=self:integer(SubStr(s,14,2),0,59);
+  end;
+  local t:=TotalMinutes({year:y,month:m,date:d,hour:h,minute:minute,second:0});local actual:=Date(t);
+  if actual.year<>y or actual.month<>m or actual.date<>d or actual.hour<>h or actual.minute<>minute then self:error("invalid Gregorian date: "&s);
+  return t;
+ end,
+ formatDate:func(t,dateOnly) begin
+  if not IsInteger(t) then self:error("native date must be integer minutes");
+  local d:=Date(t);local s:=self:pad(d.year,4)&"-"&self:pad(d.month,2)&"-"&self:pad(d.date,2);
+  if not dateOnly then s:=s&"T"&self:pad(d.hour,2)&":"&self:pad(d.minute,2);
+  // Validate the same year range as input and reject date-only truncation.
+  if self:date(s,dateOnly)<>t then self:error("native date-only value must be midnight");
+  return s;
+ end,
+ oneBit:func(n) begin
+  while n>1 and n mod 2=0 do n:=n div 2;return n=1;
+ end,
+ recurrence:func(type,info) begin
+  local mask:=info mod 4096;local days:=mask div 32;local weeks:=mask mod 32;
+  if type=0 then begin
+   if info>4095 or days=0 or weeks<>31 then self:error("weekly recurrence needs weekday bits and every-week mask");
+  end else if type=1 or type=7 then begin
+   if not self:oneBit(days) or weeks=0 then self:error("monthly/yearly recurrence needs one weekday and week bits");
+   if type=1 and info>4095 then self:error("invalid monthly recurrence bits");
+   if type=7 and (info div 4096<1 or info div 4096>12) then self:error("invalid recurrence month");
+  end else if type=2 then begin
+   if info<1 or info>31 then self:error("invalid day-of-month recurrence");
+  end else if type=3 then begin
+   local month:=info div 256;local day:=info mod 256;
+   if month<1 or month>12 or day<1 or day>31 then self:error("invalid yearly recurrence");
+   self:date("2000-"&self:pad(month,2)&"-"&self:pad(day,2),true);
+  end else if type=4 then begin
+   if info mod 256=0 then self:error("recurrence interval must be positive");
+  end else self:error("unsupported recurrence type");
+ end,
+ find:func(soup,id) begin
+  local cursor:=GetUnionSoup(soup):Query(nil);local found:=nil;
+  loop begin
+   local e:=cursor:Entry();if not e then break;
+   if e._uniqueID=id then begin if found then self:error("ambiguous ID across stores");found:=e;end;
+   cursor:Next();
+  end;
+  if found then return found;self:error("entry not found "&soup&"/"&id);
+ end,
+ reference:func(soup,entry,topic) begin
+  local r:={soup:soup,id:entry._uniqueID,storeSignature:EntryStore(entry):GetSignature()};
+  if topic<>nil then r.topic:=topic;return r;
+ end,
+ findRef:func(ref) begin
+  if ref.storeSignature=nil then return self:find(ref.soup,ref.id);
+  if not IsInteger(ref.storeSignature) then self:error("invalid reference store signature");
+  local target:=nil;
+  foreach store in GetStores() do if store:GetSignature()=ref.storeSignature then begin
+   if target then self:error("duplicate reference store signature");target:=store;
+  end;
+  if not target then self:error("reference store is not mounted");
+  if not target:HasSoup(ref.soup) then self:error("reference soup is missing from its store");
+  local c:=target:GetSoup(ref.soup):Query({indexPath:'_uniqueID,beginKey:ref.id,endKey:ref.id});
+  loop begin local e:=c:Entry();if not e then break;if e._uniqueID=ref.id then return e;c:Next();end;
+  self:error("entry not found in reference store");
+ end
+});
