@@ -1,6 +1,6 @@
 # GB2312 Encoding
 
-当前版本 **0.4.16**，Newton 包内部 build **49**，Mac 组件 build **70**，均由 [release_config.json](../tools/release_config.json) 驱动。用户操作见 [Encoding 使用手册](../../../docs/USER_GUIDE_GB2312_zh-CN.md)。
+当前版本 **0.4.16**，Newton 包内部 build **49**，Mac 组件 build **70**，均由 [release_config.json](../tools/release_config.json) 驱动。用户操作见 [使用手册](../../../docs/USER_GUIDE.md)。
 
 ## 功能与文件格式
 

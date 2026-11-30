@@ -37,7 +37,7 @@ def assemble_base(stage,base_inputs,pdf_python):
             assert (' / Version '+CONFIG['version']).encode('utf-16-be') in data, 'Stale visible About: '+name
             assert CONFIG['version'].encode('utf-16-be') in data
         (base/name).write_bytes(data)
-    assert CONFIG['version'] in (ROOT/'docs/USER_GUIDE_zh-CN.md').read_text().splitlines()[0], 'Stale manual version'
+    assert CONFIG['version'] in (ROOT/'docs/USER_GUIDE.md').read_text().splitlines()[0], 'Stale manual version'
     pdf=stage/'UniBeijingX-用户手册.pdf'
     subprocess.run([str(pdf_python),str(Path(__file__).with_name('manual_pdf.py')),'--output',str(pdf)],check=True)
     shutil.copy2(pdf,base/'用户手册.pdf')
@@ -71,13 +71,17 @@ def assemble(stage,installer,base_inputs,pdf_python,evidence,encoding_only=False
             for name,info in CONFIG['packages'].items():
                 data=z.read(BASE+'/'+name)
                 assert len(data)==info['bytes'] and sha(data)==info['sha256'],name
+    pdf=stage/'UniBeijingX-用户手册.pdf'
+    if encoding_only:
+        with zipfile.ZipFile(base_zip) as z:
+            pdf.write_bytes(z.read(BASE+'/用户手册.pdf'))
     enc=stage/'encoding-media';enc.mkdir()
     app=enc/'NCX GB2312 安装器.app';shutil.copytree(installer,app,symlinks=True)
     pkg=app/'Contents/Resources/Payload/UniBeijingXGB2312.bundle/Contents/Resources/Encoding.pkg'
     shutil.copy2(pkg,enc/'GB2312 Encoding.pkg')
-    shutil.copy2(ROOT/'docs/USER_GUIDE_GB2312_zh-CN.md',enc/'使用手册.md')
+    shutil.copy2(pdf,enc/'用户手册.pdf')
     shutil.copy2(ROOT/'LICENSE',enc/'LICENSE')
-    assert {p.name for p in enc.iterdir()}=={'NCX GB2312 安装器.app','GB2312 Encoding.pkg','使用手册.md','LICENSE'}
+    assert {p.name for p in enc.iterdir()}=={'NCX GB2312 安装器.app','GB2312 Encoding.pkg','用户手册.pdf','LICENSE'}
     image=output/(enc_name+'.dmg');temporary_image=stage/(enc_name+'.dmg')
     subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict',str(app)],check=True)
     subprocess.run(['/usr/bin/hdiutil','create','-srcfolder',str(enc),'-volname','GB2312 Encoding '+version,'-format','UDZO','-fs','HFS+',str(temporary_image)],check=True)

@@ -28,7 +28,7 @@ def render(source, output, font):
         s=re.sub(r'\*\*([^*]+)\*\*',r'<b>\1</b>',s)
         s=re.sub(r'\*([^*]+)\*',r'<i>\1</i>',s)
         return s
-    def image(s,maxw=320,maxh=250):
+    def image(s,maxw=480,maxh=410):
         match=re.search(r'!\[([^\]]*)\]\(([^)]+)\)',s);assert match,s
         p=source.parent/match[2];w,h=ImageReader(str(p)).getSize();scale=min(maxw/w,maxh/h,1.6)
         return Image(str(p),w*scale,h*scale)
@@ -40,7 +40,7 @@ def render(source, output, font):
             rows=[line]
             while i<len(lines) and lines[i].strip().startswith('|'):rows.append(lines[i].strip());i+=1
             values=[[x.strip() for x in row.strip('|').split('|')] for row in rows if not re.fullmatch(r'[| :\-]+',row)]
-            widths=[164,164,164] if len(values[0])==3 else [246,246]
+            widths=[492/len(values[0])]*len(values[0])
             cells=[]
             for row in values:
                 cells.append([image(v,widths[j]-16,230) if '![' in v else Paragraph(markup(v),cell) for j,v in enumerate(row)])
@@ -69,4 +69,4 @@ def render(source, output, font):
     doc.build(story,onFirstPage=page,onLaterPages=page)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,default=ROOT/'docs/USER_GUIDE_zh-CN.md');p.add_argument('--output',type=Path,default=ROOT/'.build/current/manual/UniBeijingX-用户手册.pdf');p.add_argument('--font',type=Path,default=Path('/Library/Fonts/Arial Unicode.ttf'));a=p.parse_args();render(a.source,a.output,a.font)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--source',type=Path,default=ROOT/'docs/USER_GUIDE.md');p.add_argument('--output',type=Path,default=ROOT/'.build/current/manual/UniBeijingX-用户手册.pdf');p.add_argument('--font',type=Path,default=Path('/Library/Fonts/Arial Unicode.ttf'));a=p.parse_args();render(a.source,a.output,a.font)

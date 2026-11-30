@@ -37,6 +37,6 @@ python3 source/main/tools/build.py --check
 
 维护 12 点位图时，用 Pillow 和 fontTools 运行 `repair_12pt.py <Lite SFNT> <Full SFNT> --output <目录>`。脚本使用 `external/fonts/` 内的 Noto 原字体，按黑白像素网格重建旧阈值转换产生的位图，并校验字宽、字符映射及其他字号。检查输出后，将两个 SFNT 同步放回各自的字体工程。修复预览包可用 `build.py --output <目录>` 编译，`--check` 仍用于对照冻结的发布介质。
 
-图标维护需要 Pillow，版本及获取方法见 external README；图标生成器写回图标源，生成后重新编译并检查显示效果。反复热装卸的 `-10061` 已知问题及用户操作见[基础使用手册](../../../docs/USER_GUIDE_zh-CN.md)。
+图标维护需要 Pillow，版本及获取方法见 external README；图标生成器写回图标源，生成后重新编译并检查显示效果。反复热装卸的 `-10061` 已知问题及用户操作见[使用手册](../../../docs/USER_GUIDE.md)。
 
 派生字库继续采用 SIL OFL 1.1，项目代码采用 Apache-2.0。字体来源与完整声明见[根 README](../../../README.md#许可来源与署名)及[第三方声明](../../../THIRD_PARTY_NOTICES.md)。

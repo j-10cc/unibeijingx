@@ -46,4 +46,4 @@ python3 source/main/Encoding/ncx/build_delivery.py --output .build/current/insta
 
 回归入口和前置产物见 [test README](../../../test/README.md)。完整安装器测试使用隔离目录和原版 NCX 的只读输入，不改动用户已有副本；串口测试仅用本机环回。源码还保留 Intel Newton.framework 的可选身份编解码检查。
 
-设置、Import 入口、未知结果处理与回执位置见[使用手册](../../../../docs/USER_GUIDE_GB2312_zh-CN.md)。项目代码采用 [Apache-2.0](../../../../LICENSE)；HTML 字符引用数据声明见 [native/HTML-REFERENCES-NOTICE.txt](native/HTML-REFERENCES-NOTICE.txt)，其他来源见[根 README](../../../../README.md#许可来源与署名)。
+设置、Import 入口、未知结果处理与回执位置见[使用手册](../../../../docs/USER_GUIDE.md)。项目代码采用 [Apache-2.0](../../../../LICENSE)；HTML 字符引用数据声明见 [native/HTML-REFERENCES-NOTICE.txt](native/HTML-REFERENCES-NOTICE.txt)，其他来源见[根 README](../../../../README.md#许可来源与署名)。

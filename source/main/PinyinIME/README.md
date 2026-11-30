@@ -49,4 +49,4 @@ python3 source/main/PinyinIME/tools/build_handwriting_dict.py /path/to/graphics.
 
 省略 `--check` 会写回两份手写特征文件。派生特征按随包附带的 Arphic Public License 分发。[原样授权书](licenses/ARPHICPL.TXT)
 
-用法与极快切换字段后的首键问题见[基础手册](../../../docs/USER_GUIDE_zh-CN.md)。项目代码采用 Apache-2.0，词库材料保留 MIT；版权和来源见[根 README](../../../README.md#许可来源与署名)及[第三方声明](../../../THIRD_PARTY_NOTICES.md)。
+用法与极快切换字段后的首键问题见[使用手册](../../../docs/USER_GUIDE.md)。项目代码采用 Apache-2.0，词库材料保留 MIT；版权和来源见[根 README](../../../README.md#许可来源与署名)及[第三方声明](../../../THIRD_PARTY_NOTICES.md)。

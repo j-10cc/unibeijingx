@@ -11,7 +11,7 @@ def record_release(*, prune=True):
  paths=set()
  for base in ['source/main','source/test','docs/image']:
   paths.update(p for p in (ROOT/base).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.name!='.DS_Store')
- paths.update(ROOT/name for name in ['docs/USER_GUIDE_zh-CN.md','docs/USER_GUIDE_GB2312_zh-CN.md'])
+ paths.update(ROOT/name for name in ['docs/USER_GUIDE.md'])
  sources={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
  for name in ['.gitignore','README.md','LICENSE','THIRD_PARTY_NOTICES.md','external/README.md','source/README.md']:
   sources[name]=hashlib.sha256((ROOT/name).read_bytes()).hexdigest()

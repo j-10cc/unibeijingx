@@ -21,12 +21,12 @@
 
 | 发布介质 | 内容与使用手册 |
 | --- | --- |
-| UniBeijingX-1.1.0.zip | 四个基础 PKG、PDF 使用手册及许可；[字体、输入法与区域手册](docs/USER_GUIDE_zh-CN.md) |
-| GB2312-Encoding-0.4.16-Local.dmg | 图形安装器、独立 Newton 编码包、Markdown 手册及许可；[Encoding、文件交换与在线导出手册](docs/USER_GUIDE_GB2312_zh-CN.md) |
+| UniBeijingX-1.1.0.zip | 四个基础 PKG、PDF 使用手册及许可；[使用手册](docs/USER_GUIDE.md) |
+| GB2312-Encoding-0.4.16-Local.dmg | 图形安装器、独立 Newton 编码包、PDF 使用手册及许可；[使用手册](docs/USER_GUIDE.md) |
 
 Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，保留原版。Mac 运行环境为 macOS 11 或更新版本；Apple Silicon 运行 Intel NCX 和安装器需 Rosetta。用户运行不需要 Python。
 
-反复热装卸可能触发 `-10061` 权限访问异常，触发场景和规避方法见基础手册；文件导入的目标存储、重复新增及结果未知处理见 Encoding 手册。
+反复热装卸可能触发 `-10061` 权限访问异常，触发场景、规避方法，以及文件导入的目标存储、重复新增和结果未知处理，均见[使用手册](docs/USER_GUIDE.md)。
 
 ## 目录与开发导航
 
@@ -44,7 +44,7 @@ Mac 安装器基于用户已有的 **NCX 3.0.2（67）** 生成独立副本，�
 | [source/prototype/handwriting](source/prototype/handwriting/README.md) | 手写原型、对照实验与回放工具 |
 | [external](external/README.md) | 依赖组织、固定来源、获取及配置方法 |
 
-`master` 是正式主线；5.3 界面汉化保留于独立 `feature/dev5.3` 分支，不属于这两份发布介质。外部依赖实体、构建缓存、个人导出和测试状态不进入提交；`external` 仅提交 README。
+`master` 是正式主线。外部依赖实体、构建缓存、个人导出和测试状态不进入提交；`external` 仅提交 README。
 
 ## 构建与检查
 

@@ -10,7 +10,7 @@
 | build_release.py | 依次构建基础包、编码插件与后端、安装器、两份介质，最后记录清单 |
 | build.py | 基础四包的临时目录编译、版本校验及可复现检查 |
 | build_toolchain.sh、patches/ | 固定 tntk／NEWT/0 的本机构建与补丁 |
-| manual_pdf.py | 将基础 Markdown 手册和截图渲染为一份 PDF |
+| manual_pdf.py | 将统一 Markdown 手册和截图渲染为一份 PDF |
 | package_final_media.py | 精确布局校验、ZIP／DMG 组装、签名核对及本地介质记录 |
 | requirements-resources.txt | 可选资源维护模块；PDF 所需的 ReportLab 按 external README 安装 |
 
@@ -52,14 +52,14 @@ PDF 渲染需要 ReportLab 和可嵌入的中文 TrueType 字体，完整构建�
 
 版本由配置决定，当前交付介质如下。
 
-- **UniBeijingX-1.1.0.zip** 的同名目录内有 Font-Lite.pkg、Font-Full.pkg、Pinyin.pkg、ChineseRegion.pkg、LICENSE、THIRD_PARTY_NOTICES.md、ARPHICPL.TXT 和用户手册.pdf。PDF 来自 `docs/USER_GUIDE_zh-CN.md` 与 `docs/image/`。
-- **GB2312-Encoding-0.4.16-Local.dmg**：顶层恰有 NCX GB2312 安装器.app、GB2312 Encoding.pkg、使用手册.md、LICENSE。手册复制自 `docs/USER_GUIDE_GB2312_zh-CN.md`；独立 Newton 包与安装器内嵌包字节一致。应用内部包含许可与完整性清单。
+- **UniBeijingX-1.1.0.zip** 的同名目录内有 Font-Lite.pkg、Font-Full.pkg、Pinyin.pkg、ChineseRegion.pkg、LICENSE、THIRD_PARTY_NOTICES.md、ARPHICPL.TXT 和用户手册.pdf。PDF 来自 `docs/USER_GUIDE.md` 与 `docs/image/`。
+- **GB2312-Encoding-0.4.16-Local.dmg**：顶层恰有 NCX GB2312 安装器.app、GB2312 Encoding.pkg、用户手册.pdf、LICENSE。两份介质使用同一份 PDF，由 `docs/USER_GUIDE.md` 与截图生成；仅重打 Encoding 介质时复用基础 ZIP 中的 PDF，修改手册后应同时重打两份介质；独立 Newton 包与安装器内嵌包字节一致。应用内部包含许可与完整性清单。
 
 正式下载通过 [GitHub Releases](https://github.com/j-10cc/unibeijingx/releases) 提供。发布校验分别记录四个基础包和整份介质的 SHA-256；重新生成介质后更新对应哈希。
 
 ## 清单与本地记录
 
-`RELEASE.json` 记录维护中的 source/main、source/test、两份手册、截图、根说明和两份最终介质的 SHA-256，以及已记录的验证信息。版本和基础包哈希以 release_config.json 为准。
+`RELEASE.json` 记录维护中的 source/main、source/test、统一使用手册、截图、根说明和两份最终介质的 SHA-256，以及已记录的验证信息。版本和基础包哈希以 release_config.json 为准。
 
 中间对象、测试副本、安装器、PDF 和日志放在 `.build/`，最终介质核验后可清理。`docs/local/` 用于保留个人导出报告和本地验证记录。修改源码或文档后同步清单，重新制作介质后更新其哈希。
 

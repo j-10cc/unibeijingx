@@ -43,4 +43,4 @@ python3 source/main/ChineseRegion/tools/build_supplemental_atlas.py
 
 来源 URL、获取日期及摘要在 supplemental.json；当前保存字库已包含补充地名所需字形。更新源数据或生成资源后，重新编译、核验并更新发布配置中的包校验值。
 
-用户操作见[基础手册](../../../docs/USER_GUIDE_zh-CN.md)。项目代码采用 Apache-2.0，字体保留 OFL 1.1，事实数据保留各来源权利；完整署名和许可见[根 README](../../../README.md#许可来源与署名)与[第三方声明](../../../THIRD_PARTY_NOTICES.md)。
+用户操作见[使用手册](../../../docs/USER_GUIDE.md)。项目代码采用 Apache-2.0，字体保留 OFL 1.1，事实数据保留各来源权利；完整署名和许可见[根 README](../../../README.md#许可来源与署名)与[第三方声明](../../../THIRD_PARTY_NOTICES.md)。

@@ -8,8 +8,7 @@ __pycache__/
 
 # Track the current user manual and its illustration assets.
 /docs/*
-!/docs/USER_GUIDE_zh-CN.md
-!/docs/USER_GUIDE_GB2312_zh-CN.md
+!/docs/USER_GUIDE.md
 !/docs/image/
 
 # Test sessions and local outputs.

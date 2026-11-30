@@ -54,7 +54,6 @@ python3 source/main/tools/build_release.py --checks
 
 - [tools README](main/tools/README.md) 规定版本来源、构建步骤及 ZIP／DMG 的精确布局。
 - 构建产物放在 `.build/`，测试输出按需放在 `output/`；`external/` 的依赖说明见其 README。
-- `docs/` 中仅[基础手册](../docs/USER_GUIDE_zh-CN.md)、[Encoding 手册](../docs/USER_GUIDE_GB2312_zh-CN.md)和 `image/` 截图提交；本地记录放在被忽略的 `docs/local/`。
 - 修改生成资源或产品版本后，重新编译、检查并更新配置／清单；重新打包后记录介质的新哈希。
 
 项目许可见 [LICENSE](../LICENSE)，第三方材料见[根目录来源与许可](../README.md#许可来源与署名)及[完整声明](../THIRD_PARTY_NOTICES.md)。

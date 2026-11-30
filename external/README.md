@@ -79,7 +79,7 @@ git -C external/ncx/newton-connection-a3e5c7d6bb66afd0617d9f8bf87bff5d6dddd69e c
 
 ## 4. 完整介质构建所需 PDF 环境
 
-ReportLab 仅用于开发侧将基础手册和截图生成 PDF，可在被忽略的 external/python/venv 中安装：
+ReportLab 仅用于开发侧将统一使用手册和截图生成 PDF，可在被忽略的 external/python/venv 中安装：
 
 ```sh
 python3 -m venv external/python/venv
